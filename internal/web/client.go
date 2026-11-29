@@ -191,15 +191,6 @@ func (c *Client) MovePost(slug, way string) (QueueAnswer, error) {
 	return out, err
 }
 
-func (c *Client) Proof(title, body string) (string, string, error) {
-	var out struct {
-		Title string `json:"title"`
-		Body  string `json:"body"`
-	}
-	err := c.do(http.MethodPost, "/api/v1/proof", map[string]string{"title": title, "body": body}, &out)
-	return out.Title, out.Body, err
-}
-
 func (c *Client) ListPages() ([]Page, error) {
 	var pages []Page
 	err := c.do(http.MethodGet, "/api/v1/pages", nil, &pages)
@@ -311,8 +302,7 @@ func (c *Client) doRaw(method, path, kind string, body io.Reader, out any) error
 	return nil
 }
 
-// missingAction is true when the site has no such route, as an older site
-// answers the proof action.
+// missingAction is true when an older site has no such route.
 func missingAction(err error) bool {
 	var api *APIError
 	return errors.As(err, &api) && (api.Status == http.StatusNotFound || api.Status == http.StatusMethodNotAllowed)

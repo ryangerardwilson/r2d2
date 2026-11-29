@@ -131,11 +131,14 @@ func (m model) finish(msg doneMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// answered reports whether the site replied to the request that failed. A
-// reply means the write did not land; no reply leaves it unknown.
+// answered reports whether the write is known not to have landed. A site
+// reply, or a proofread that failed before the request, means it did not.
 func answered(err error) bool {
 	var api *APIError
-	return errors.As(err, &api)
+	if errors.As(err, &api) {
+		return true
+	}
+	return errors.Is(err, errProof) || errors.Is(err, errNoGrok)
 }
 
 // reloadAfter is the read that shows what a failed write left on the site,
@@ -554,13 +557,13 @@ func (in dropEssay) send(c *Client, _ site) (answer, error) {
 	return readQueue(c, qa, "deleted")
 }
 
-// saveEssay proofreads and saves an essay. An empty slug is a new essay.
+// saveEssay proofreads an essay with grok, then saves it. An empty slug is a new essay.
 type saveEssay struct{ slug, title, body string }
 
-func (saveEssay) label() string { return "saving" }
+func (saveEssay) label() string { return "proofreading" }
 
 func (in saveEssay) send(c *Client, _ site) (answer, error) {
-	title, body, err := proofOrKeep(c, in.title, in.body)
+	title, body, err := proofPairText(in.title, in.body)
 	if err != nil {
 		return answer{}, err
 	}
@@ -576,23 +579,16 @@ func (in saveEssay) send(c *Client, _ site) (answer, error) {
 	return readQueue(c, qa, "saved")
 }
 
-func proofOrKeep(client *Client, title, body string) (string, string, error) {
-	nextTitle, nextBody, err := client.Proof(title, body)
-	if missingAction(err) {
-		return title, body, nil
-	}
-	if err != nil {
-		return "", "", err
-	}
-	return nextTitle, nextBody, nil
-}
-
 type savePage struct{ slug, title, body string }
 
-func (savePage) label() string { return "saving" }
+func (savePage) label() string { return "proofreading" }
 
 func (in savePage) send(c *Client, _ site) (answer, error) {
-	pa, err := c.PutPage(Page{Slug: in.slug, Title: in.title, Body: in.body})
+	title, body, err := proofPairText(in.title, in.body)
+	if err != nil {
+		return answer{}, err
+	}
+	pa, err := c.PutPage(Page{Slug: in.slug, Title: title, Body: body})
 	if err != nil {
 		return answer{}, err
 	}
@@ -616,14 +612,23 @@ func (in dropPage) send(c *Client, _ site) (answer, error) {
 // elsewhere since the section opened is not written back over.
 type editField struct{ key, value string }
 
-func (editField) label() string { return "saving" }
+func (in editField) label() string {
+	if proseField(in.key) && strings.TrimSpace(in.value) != "" {
+		return "proofreading"
+	}
+	return "saving"
+}
 
 func (in editField) send(c *Client, _ site) (answer, error) {
+	value, err := proofField(in.key, in.value)
+	if err != nil {
+		return answer{}, err
+	}
 	current, err := c.GetLanding()
 	if err != nil {
 		return answer{}, err
 	}
-	saved, err := c.PutLanding(withField(current, in.key, in.value))
+	saved, err := c.PutLanding(withField(current, in.key, value))
 	if err != nil {
 		return answer{}, err
 	}
