@@ -86,7 +86,11 @@ func (m *model) startNext() tea.Cmd {
 		return nil
 	}
 	m.running = true
-	return m.command(m.work[0])
+	cmd := m.command(m.work[0])
+	if !m.proofing() {
+		return cmd
+	}
+	return tea.Batch(cmd, m.beginPulse())
 }
 
 // command sends one job. It captures the client and the caches as they are now; the model is not touched
@@ -128,6 +132,9 @@ func (m model) finish(msg doneMsg) (tea.Model, tea.Cmd) {
 		m.status = m.saving()
 	}
 	cmd := m.startNext()
+	if !m.proofing() {
+		m.pulseID++
+	}
 	return m, cmd
 }
 
@@ -277,10 +284,74 @@ func (m model) workLine() string {
 		return ""
 	}
 	line := m.work[0].intent.label()
+	if m.proofing() {
+		line = proofGlow(m.pulse)
+	}
 	if len(m.work) > 1 {
 		line += fmt.Sprintf(", %d more", len(m.work)-1)
 	}
 	return line
+}
+
+// proofFrame is how long one step of the proofreading mark stays put.
+const proofFrame = 100 * time.Millisecond
+
+// pulseMsg advances the proofreading mark. A tick from an older generation is ignored.
+type pulseMsg struct{ id int }
+
+func (m model) proofing() bool {
+	return m.running && len(m.work) > 0 && m.work[0].intent.label() == "proofreading"
+}
+
+func (m *model) beginPulse() tea.Cmd {
+	m.pulse = 0
+	m.pulseID++
+	return proofTick(m.pulseID)
+}
+
+func proofTick(id int) tea.Cmd {
+	return tea.Tick(proofFrame, func(time.Time) tea.Msg {
+		return pulseMsg{id: id}
+	})
+}
+
+func proofGlow(frame int) string {
+	const track = "proofreading ··········"
+	runes := []rune(track)
+	head := frame % len(runes)
+	var b strings.Builder
+	for i, r := range runes {
+		d := ringDist(i, head, len(runes))
+		b.WriteString(proofShade(d))
+		if d == 0 {
+			b.WriteString("\x1b[7m")
+		}
+		b.WriteRune(r)
+		b.WriteString("\x1b[0m")
+	}
+	return b.String()
+}
+
+func ringDist(i, head, n int) int {
+	d := i - head
+	if d < 0 {
+		d = -d
+	}
+	if other := n - d; other < d {
+		return other
+	}
+	return d
+}
+
+func proofShade(d int) string {
+	switch d {
+	case 0:
+		return "\x1b[1;97m"
+	case 1:
+		return "\x1b[1m"
+	default:
+		return "\x1b[90m"
+	}
 }
 
 // essays is the essay list the screen draws: the site's last list with each pending intent applied in order.

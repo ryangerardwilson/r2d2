@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func stubProof(t *testing.T, fn proofFunc) {
@@ -308,5 +310,175 @@ func TestRunGrokReportsAMissingCommand(t *testing.T) {
 	_, err := runGrok(proofSystemPair, `{"title":"A","body":"B"}`, proofPairSchema)
 	if !errors.Is(err, errNoGrok) {
 		t.Fatal(err)
+	}
+}
+
+func stripANSI(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] == 0x1b && i+1 < len(s) && s[i+1] == '[' {
+			i += 2
+			for i < len(s) && s[i] != 'm' {
+				i++
+			}
+			if i < len(s) {
+				i++
+			}
+			continue
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
+func sgrCodes(s string) []string {
+	var codes []string
+	for i := 0; i < len(s); {
+		if s[i] != 0x1b || i+1 >= len(s) || s[i+1] != '[' {
+			i++
+			continue
+		}
+		j := i + 2
+		for j < len(s) && s[j] != 'm' {
+			j++
+		}
+		if j >= len(s) {
+			break
+		}
+		codes = append(codes, s[i+2:j])
+		i = j + 1
+	}
+	return codes
+}
+
+func proofSGR(t *testing.T, s string) {
+	t.Helper()
+	allowed := map[string]bool{"0": true, "1": true, "1;97": true, "90": true, "7": true}
+	for _, code := range sgrCodes(s) {
+		if !allowed[code] {
+			t.Fatalf("sgr %q", code)
+		}
+	}
+}
+
+func TestProofGlowStaysMonochrome(t *testing.T) {
+	first, second := proofGlow(0), proofGlow(1)
+	if first == second {
+		t.Fatal("frames match")
+	}
+	if strings.Count(first, "\x1b[7m") != 1 || strings.Count(second, "\x1b[7m") != 1 {
+		t.Fatal("mark")
+	}
+	for frame := 0; frame < 40; frame++ {
+		line := proofGlow(frame)
+		plain := stripANSI(line)
+		if strings.Contains(plain, "\x1b") || !strings.Contains(plain, "proofreading") || strings.Count(line, "\x1b[7m") != 1 {
+			t.Fatalf("frame %d: %q", frame, plain)
+		}
+		proofSGR(t, line)
+	}
+	if !strings.Contains(first, "\x1b[1;97m") || !strings.Contains(first, "\x1b[90m") {
+		t.Fatal("shade")
+	}
+}
+
+func TestProofLineMovesWhileGrokRuns(t *testing.T) {
+	m := model{
+		origin:  "https://ryangerardwilson.com",
+		width:   80,
+		height:  24,
+		running: true,
+		pulseID: 1,
+		work:    []job{{id: 1, intent: saveEssay{title: "A titel", body: "Body."}}},
+	}
+	first := m.View()
+	if !strings.Contains(first, "\x1b[1;97m") || !strings.Contains(stripANSI(first), "proofreading") {
+		t.Fatalf("first: %q", first)
+	}
+	next, cmd := m.Update(pulseMsg{id: 1})
+	moved := next.(model)
+	if cmd == nil || moved.pulse != 1 || moved.View() == first {
+		t.Fatal("frame")
+	}
+	stale, cmd := moved.Update(pulseMsg{id: 0})
+	if cmd != nil || stale.(model).pulse != 1 {
+		t.Fatal("stale")
+	}
+	keyed, cmd := moved.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
+	km := keyed.(model)
+	if cmd != nil || km.cursor != 1 || !strings.Contains(stripANSI(km.View()), "proofreading") {
+		t.Fatal("key")
+	}
+	again, cmd := km.Update(pulseMsg{id: km.pulseID})
+	if cmd == nil || again.(model).pulse != km.pulse+1 {
+		t.Fatal("tick died")
+	}
+	idle := km
+	idle.running = false
+	stopped, cmd := idle.Update(pulseMsg{id: idle.pulseID})
+	if cmd != nil || stopped.(model).pulse != idle.pulse {
+		t.Fatal("idle tick")
+	}
+}
+
+func TestProofLineStopsWhenTheJobEnds(t *testing.T) {
+	m := model{
+		client:  &Client{Origin: "https://example.com", Token: "t"},
+		width:   80,
+		height:  24,
+		running: true,
+		pulseID: 4,
+		pulse:   2,
+		work:    []job{{id: 9, intent: saveEssay{title: "A", body: "B"}}},
+	}
+	next, cmd := m.finish(doneMsg{id: 9, err: errProof})
+	got := next.(model)
+	if cmd != nil || got.proofing() || got.pulseID == 4 {
+		t.Fatalf("pulse %d cmd %v", got.pulseID, cmd != nil)
+	}
+	if strings.Contains(got.View(), "proofreading") || strings.Contains(got.View(), "\x1b[") {
+		t.Fatalf("still moving: %q", got.View())
+	}
+	again, cmd := got.Update(pulseMsg{id: 4})
+	if cmd != nil || again.(model).pulse != 2 {
+		t.Fatal("old tick")
+	}
+}
+
+func TestOtherWorkStaysPlain(t *testing.T) {
+	saving := model{
+		width: 80, height: 24, running: true,
+		work: []job{{id: 1, intent: editSchedule{}}, {id: 2, intent: saveEssay{title: "A", body: "B"}}},
+	}
+	view := saving.View()
+	if strings.Contains(view, "\x1b[") || !strings.Contains(view, "saving, 1 more") {
+		t.Fatalf("saving: %q", view)
+	}
+	opened := newModel("https://ryangerardwilson.com", "", func() (string, error) { return "", nil })
+	if opened.pulseID != 0 || strings.Contains(opened.View(), "\x1b[") || !strings.Contains(opened.View(), "reading the API key") {
+		t.Fatalf("key: %q", opened.View())
+	}
+}
+
+func TestEnqueueProofStartsTheMark(t *testing.T) {
+	m := model{
+		client: &Client{Origin: "https://ryangerardwilson.com", Token: "t"},
+		origin: "https://ryangerardwilson.com",
+		width:  80,
+		height: 24,
+	}
+	cmd := m.enqueue(saveEssay{title: "Hi", body: "There."})
+	if cmd == nil || m.pulseID == 0 || m.pulse != 0 || !m.proofing() {
+		t.Fatal("start")
+	}
+	view := m.View()
+	if !strings.Contains(view, "\x1b[1;97m") || !strings.Contains(stripANSI(view), "proofreading") {
+		t.Fatalf("view: %q", view)
+	}
+	m.work = append(m.work, job{id: m.lastID + 1, intent: editSchedule{}})
+	line := m.workLine()
+	if !strings.HasSuffix(line, ", 1 more") || !strings.Contains(stripANSI(line), "proofreading") {
+		t.Fatalf("queue: %q", line)
 	}
 }

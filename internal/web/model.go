@@ -60,6 +60,8 @@ type model struct {
 	editSlug string
 	editKey  string
 	editID   int64
+	pulse    int
+	pulseID  int
 }
 
 type statusMsg string

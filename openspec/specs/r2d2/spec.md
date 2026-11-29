@@ -86,7 +86,7 @@ On `r2d2 web`, `j` and `k` SHALL wrap each list: the section menu, the essays, t
 
 The screen SHALL list, create, edit, and delete essays, edit the landing page, list, create, edit, and delete pages, and list, create, and revoke API keys. It SHALL move a future essay up or down in the queue and SHALL edit the weekly publish slot. It SHALL set the portrait and the cover from a file path. It SHALL refuse to delete the pages `about`, `privacy`, and `fulfillment`.
 
-Saving an essay, a page, or a landing text field SHALL proofread that text with the `grok` command before writing the site. The command SHALL correct obvious spelling and grammar and SHALL keep the author's voice, meaning, markdown, paragraph breaks, names, and punctuation habits. It SHALL leave a clear sentence alone. The corrected text SHALL be what is saved. The screen SHALL NOT call `POST /api/v1/proof`. A URL, a portrait path, a cover path, a photo upload, the weekly slot, and an API key SHALL NOT be sent to `grok`. An empty text field SHALL be saved without calling `grok`. When `grok` is missing, times out, exits non-zero, or returns text that blanks a non-empty field or fills an empty field, the site SHALL NOT be written and the status SHALL say the version was not saved. While that proofread runs, the screen SHALL say `proofreading`.
+Saving an essay, a page, or a landing text field SHALL proofread that text with the `grok` command before writing the site. The command SHALL correct obvious spelling and grammar and SHALL keep the author's voice, meaning, markdown, paragraph breaks, names, and punctuation habits. It SHALL leave a clear sentence alone. The corrected text SHALL be what is saved. The screen SHALL NOT call `POST /api/v1/proof`. A URL, a portrait path, a cover path, a photo upload, the weekly slot, and an API key SHALL NOT be sent to `grok`. An empty text field SHALL be saved without calling `grok`. When `grok` is missing, times out, exits non-zero, or returns text that blanks a non-empty field or fills an empty field, the site SHALL NOT be written and the status SHALL say the version was not saved. While that proofread runs, the screen SHALL say `proofreading` and a white mark SHALL travel through that gray line. The mark SHALL stop when the proofread ends.
 
 #### Scenario: An essay save proofreads with grok
 
@@ -132,6 +132,20 @@ Saving an essay, a page, or a landing text field SHALL proofread that text with 
 - **WHEN** the field is saved
 - **THEN** the empty value SHALL be written
 - **AND** `grok` SHALL NOT be run
+
+#### Scenario: The proofread line moves
+
+- **GIVEN** an essay save is waiting on grok
+- **WHEN** a later frame is painted
+- **THEN** the line SHALL still say `proofreading`
+- **AND** the later frame SHALL differ from the first
+- **AND** the color SHALL be black, white, or gray
+
+#### Scenario: The proofread mark stops
+
+- **GIVEN** the proofreading mark is on screen
+- **WHEN** the proofread ends
+- **THEN** the mark SHALL stop
 
 ### Requirement: Vim wrap is the editing view
 
