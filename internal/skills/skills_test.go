@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 )
 
 // fixture is a bare remote that stands in for GitHub, and a working copy
@@ -177,8 +179,12 @@ func TestShortcutsHideUntilQuestionMark(t *testing.T) {
 	if strings.Contains(m.view(), "new skill") {
 		t.Fatal("a second ? did not hide the shortcuts")
 	}
-	if !m.handleKey("q") {
+	if !m.handleKey("q") || m.exit != quitcode.App {
 		t.Fatal("q did not quit")
+	}
+	back := newFixture(t, "alpha").model("")
+	if !back.handleKey("h") || back.exit != 0 {
+		t.Fatal("h did not go back")
 	}
 }
 

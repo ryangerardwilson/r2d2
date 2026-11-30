@@ -12,6 +12,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 )
 
 func press(t *testing.T, m tea.Model, keys string) (model, tea.Cmd) {
@@ -318,20 +319,31 @@ func TestQuitWaitsForWritesThenQuits(t *testing.T) {
 	m := essayScreen(f)
 	m.cursor = 1
 	m, move := press(t, m, "u")
-	m, _ = press(t, m, "q")
 	m, wait := press(t, m, "q")
-	if !m.quitting || wait == nil || !strings.Contains(m.View(), "saving 1") {
+	if !m.quitting || m.exit != quitcode.App || wait == nil || !strings.Contains(m.View(), "saving 1") {
 		t.Fatalf("quit did not wait for the move\n%s", m.View())
+	}
+	held, heldCmd := press(t, m, "h")
+	if heldCmd != nil || held.exit != quitcode.App {
+		t.Fatal("h cancelled the quit")
+	}
+	forced, force := press(t, m, "q")
+	if forced.exit != quitcode.App || force == nil {
+		t.Fatal("a second q did not quit")
+	}
+	if _, ok := force().(tea.QuitMsg); !ok {
+		t.Fatal("a second q did not quit")
 	}
 	next, cmd := m.Update(move())
 	if cmd == nil {
 		t.Fatal("did not quit after the move")
 	}
-	if _, ok := cmd().(tea.QuitMsg); !ok || len(next.(model).work) != 0 {
+	if _, ok := cmd().(tea.QuitMsg); !ok || len(next.(model).work) != 0 || next.(model).exit != quitcode.App {
 		t.Fatal("did not quit after the move")
 	}
 	idle := model{screen: scrMenu}
-	if _, cmd := press(t, idle, "q"); cmd == nil {
+	got, cmd := press(t, idle, "q")
+	if got.exit != quitcode.App || cmd == nil {
 		t.Fatal("q on an idle menu did not quit")
 	} else if _, ok := cmd().(tea.QuitMsg); !ok {
 		t.Fatal("q on an idle menu did not quit")

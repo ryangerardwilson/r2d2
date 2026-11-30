@@ -47,6 +47,7 @@ type model struct {
 	running  bool
 	lastID   int
 	quitting bool
+	exit     int // 0 goes back; quitcode.App quits r2d2
 	screen   screen
 	mode     inputMode
 	cursor   int

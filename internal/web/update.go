@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 )
 
 // Update never waits on the site. A key changes local state and paints; a write or a remote read goes on the
@@ -17,6 +18,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyMsg:
 		if msg.String() == "ctrl+c" {
+			m.exit = 0
 			return m, tea.Quit
 		}
 		return m.onKey(msg)
@@ -50,9 +52,12 @@ func (m model) onList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "?", "esc":
 			m.help = false
-		case "q":
+		case "h":
 			m.help = false
 			return m.back()
+		case "q":
+			m.help = false
+			return m.leave(quitcode.App)
 		}
 		return m, nil
 	}
@@ -60,15 +65,17 @@ func (m model) onList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "?":
 		m.help = true
 		return m, nil
-	case "q":
+	case "h":
 		return m.back()
+	case "q":
+		return m.leave(quitcode.App)
 	case "j", "down":
 		m.move(1, m.listCount())
 		return m, nil
 	case "k", "up":
 		m.move(-1, m.listCount())
 		return m, nil
-	case "enter":
+	case "enter", "l":
 		return m.open()
 	case "n":
 		return m.create()
@@ -99,7 +106,7 @@ func (m model) onList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // back leaves a screen for the menu, and leaves r2d2 web from the menu.
 func (m model) back() (tea.Model, tea.Cmd) {
 	if m.screen == scrMenu {
-		return m.leave()
+		return m.leave(0)
 	}
 	m.screen = scrMenu
 	m.cursor = 0

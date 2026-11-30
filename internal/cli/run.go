@@ -51,7 +51,8 @@ const helpUsage = `r2d2 is the terminal program. c3po is the agent CLI.
 `
 
 const helpTail = `A pipe prints this text. A terminal opens the menu. j and k move, Enter
-opens the screen, and q quits.
+and l open the screen, and q quits. Inside a screen, h goes back and l
+opens the row. q quits r2d2.
 r2d2 web reads the admin API key with nebula crypt. Essays open in vim
 with :Wrap, and the saved text is a flowing paragraph.
 r2d2 <screen> help explains one screen.

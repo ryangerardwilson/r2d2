@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 	"github.com/ryangerardwilson/r2d2/internal/screen"
 	"golang.org/x/term"
 )
@@ -64,11 +65,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.cursor = cycled(m.cursor, -1, len(screen.Screens))
 			return m, nil
-		case "enter":
+		case "enter", "l":
 			if m.help {
 				return m, nil
 			}
 			cmd := exec.Command(executable(), screen.Screens[m.cursor].Name)
+			cmd.Env = append(os.Environ(), quitcode.FromMenu+"=1")
 			return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
 				return cameBack{err}
 			})
@@ -76,6 +78,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	case cameBack:
+		if quitcode.AppExit(msg.err) {
+			return m, tea.Quit
+		}
 		m.status = exitStatus(msg.err)
 		return m, nil
 	default:
@@ -97,7 +102,7 @@ func cycled(cursor, delta, n int) int {
 
 func (m model) View() string {
 	if m.help {
-		return "r2d2\n\nj/k    move\nenter  open\n?      shortcuts\nq      quit\n"
+		return "r2d2\n\nj/k    move\nenter  open\nl      open\n?      shortcuts\nq      quit\n"
 	}
 	var b strings.Builder
 	b.WriteString("r2d2\n\n")

@@ -8,6 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/ryangerardwilson/nebula/crypt"
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 	"github.com/ryangerardwilson/r2d2/internal/version"
 	"golang.org/x/term"
 )
@@ -30,15 +31,15 @@ draft sits near 79 characters per line. A blank line keeps paragraphs apart.
 What is saved is the paragraph with those wraps removed, so the site renders
 a flowing paragraph. The title is the first paragraph.
 
-j and k move. Enter edits. n creates. x deletes. On essays, u and d move a
+j and k move. Enter and l open or edit. n creates. x deletes. On essays, u and d move a
 future essay in the queue, and s edits the weekly slot. On the landing page,
 p and c set the portrait and the cover from a file path. v opens the site.
-q goes back, and q on the menu quits.
+h goes back, and h on the menu returns to the screen menu. q quits r2d2.
 
 Keys work while the site answers. A move, a delete, or an edit shows at once
 and the site's answer replaces it; a refusal puts the row back and names the
 error. Writes go to the site one at a time, in the order they were asked.
-q on the menu waits a short while for writes still going; q again quits.
+q waits a short while for writes still going; q again quits.
 `
 
 func Run(args []string, stdout, stderr io.Writer) int {
@@ -66,9 +67,13 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return crypt.Get("Root", "RGW_API_KEY")
 	})
 	program := tea.NewProgram(m, tea.WithAltScreen(), tea.WithInput(os.Stdin), tea.WithOutput(stdout))
-	if _, err := program.Run(); err != nil {
+	final, err := program.Run()
+	if err != nil {
 		fmt.Fprintf(stderr, "r2d2: %s\n", err.Error())
 		return 1
+	}
+	if end, ok := final.(model); ok {
+		return quitcode.Process(end.exit)
 	}
 	return 0
 }

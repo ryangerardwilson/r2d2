@@ -14,6 +14,7 @@ import (
 
 	c3polooptab "github.com/ryangerardwilson/c3po/looptab"
 	c3poscreen "github.com/ryangerardwilson/c3po/screen"
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 	"github.com/ryangerardwilson/r2d2/internal/version"
 )
 
@@ -32,6 +33,7 @@ run a Looptab job now, or edit the jobs file in vim
     show this help
 
 enter runs the selected job now, through looptab now and that row's index.
+l does the same. h goes back. q quits r2d2.
 e edits the jobs file in vim. When vim exits, c3po installs the registered
 jobs files onto looptab and the list reloads. With no registered file, c3po
 creates ~/.config/c3po/looptab/jobs from a template and registers it.
@@ -61,25 +63,26 @@ func Run(args []string, stdout, stderr io.Writer) int {
 }
 
 func openScreen(id string, stderr io.Writer) int {
-	if err := show(id); err != nil {
+	code, err := show(id)
+	if err != nil {
 		fmt.Fprintf(stderr, "looptab: %s\n", err.Error())
 		return 1
 	}
-	return 0
+	return quitcode.Process(code)
 }
 
 // show runs the job list until the operator quits. The terminal is restored
 // before an error is printed. Once the list runs, its place writer is the
 // only caller of the session and closes it after the last write.
-func show(id string) error {
+func show(id string) (int, error) {
 	term, err := openTerminal()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer term.close()
 	sess, err := c3poscreen.OpenSession("looptab", id)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	bin, lookErr := exec.LookPath("looptab")
 	m := &model{
@@ -105,7 +108,10 @@ func show(id string) error {
 	if place, ok := sess.Restored(); ok {
 		m.selected = place.Cursor
 	}
-	return m.loop(term)
+	if err := m.loop(term); err != nil {
+		return 0, err
+	}
+	return m.exit, nil
 }
 
 // editor opens the jobs file c3po names in vim and then asks c3po to install

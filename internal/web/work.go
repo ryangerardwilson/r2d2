@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 )
 
 // The worker runs the screen's writes and remote reads one at a time, in the order the keys asked for them.
@@ -220,10 +221,20 @@ func renamedSlug(slug string, to map[string]string) string {
 	return slug
 }
 
-// leave quits. With writes still on the worker it waits for them, up to drainWait, while the frame says
-// "saving N"; a second q quits at once.
-func (m model) leave() (tea.Model, tea.Cmd) {
-	if m.quitting || m.writes() == 0 {
+// leave ends the screen with code. With writes still on the worker it waits for them, up to drainWait,
+// while the frame says "saving N". q again quits at once. h during an app quit does not cancel it.
+func (m model) leave(code int) (tea.Model, tea.Cmd) {
+	if m.quitting {
+		if code == quitcode.App {
+			m.exit = quitcode.App
+		}
+		if code == quitcode.App || m.exit != quitcode.App {
+			return m, tea.Quit
+		}
+		return m, nil
+	}
+	m.exit = code
+	if m.writes() == 0 {
 		return m, tea.Quit
 	}
 	m.quitting = true

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 )
 
 var now = time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
@@ -421,9 +422,13 @@ func TestKeysWrapAndJump(t *testing.T) {
 	if m.cursor != 0 {
 		t.Fatalf("g %d", m.cursor)
 	}
-	_, cmd := press(m, "q")
-	if cmd == nil {
+	next, cmd := press(m, "q")
+	if cmd == nil || next.exit != quitcode.App {
 		t.Fatal("q did not quit")
+	}
+	next, cmd = press(m, "h")
+	if cmd == nil || next.exit != 0 {
+		t.Fatal("h did not go back")
 	}
 }
 

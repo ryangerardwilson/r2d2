@@ -1,11 +1,15 @@
 package health
 
-import tea "github.com/charmbracelet/bubbletea"
+import (
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
+)
 
 type model struct {
 	rows    []Row
 	cursor  int
 	help    bool
+	exit    int
 	loading bool
 	gen     int
 	width   int
@@ -50,7 +54,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m model) key(key string) (tea.Model, tea.Cmd) {
 	switch key {
-	case "q", "ctrl+c":
+	case "ctrl+c", "h":
+		m.exit = 0
+		return m, tea.Quit
+	case "q":
+		m.exit = quitcode.App
 		return m, tea.Quit
 	case "?":
 		m.help = !m.help
@@ -60,6 +68,7 @@ func (m model) key(key string) (tea.Model, tea.Cmd) {
 			m.help = false
 			return m, nil
 		}
+		m.exit = 0
 		return m, tea.Quit
 	}
 	if m.help {

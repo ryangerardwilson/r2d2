@@ -11,6 +11,7 @@ import (
 	"os/exec"
 
 	c3poscreen "github.com/ryangerardwilson/c3po/screen"
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 	"golang.org/x/term"
 )
 
@@ -34,7 +35,7 @@ deleted; the screen shows an error and does not write.
 n asks for a name and opens a new SKILL.md in vim. A name is lowercase
 letters, digits, and hyphens, and does not start or end with a hyphen.
 rn renames the selected skill. The field starts as the current name.
-enter opens the selected SKILL.md in vim. d removes the selected skill
+enter and l open the selected SKILL.md in vim. d removes the selected skill
 after y. Each one commits Add, Update, Remove, or Rename <name> as Ryan
 Gerard Wilson and pushes main, never with force. A failed push stays on
 screen and keeps the commit, and nothing is installed.
@@ -55,8 +56,8 @@ Grok Build, Claude Code, or Codex loads the new skills after a restart.
 
 rr fetches and fast-forwards main. r and then any other key cancels.
 
-j and k move, g and G jump to the ends, ? shows the shortcuts, and q
-quits. A pipe prints this help.
+j and k move, g and G jump to the ends, ? shows the shortcuts, h goes
+back, and q quits r2d2. A pipe prints this help.
 `
 
 // Run serves r2d2 skills. args are the arguments after the screen name.
@@ -82,27 +83,28 @@ func run(args []string, stdout, stderr io.Writer, tty bool) int {
 		fmt.Fprint(stdout, Help)
 		return 0
 	}
-	if err := show(); err != nil {
+	code, err := show()
+	if err != nil {
 		fmt.Fprintf(stderr, "skills: %s\n", err.Error())
 		return 1
 	}
-	return 0
+	return quitcode.Process(code)
 }
 
 // show runs the skill list until the operator quits. The terminal is
 // restored before an error is printed.
-func show() error {
+func show() (int, error) {
 	dir, err := defaultDir()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	term, err := openTerminal()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer term.close()
 	m := &model{
@@ -114,7 +116,10 @@ func show() error {
 			return term.away(func() error { return runVim(vim, path) })
 		},
 	}
-	return m.loop(term)
+	if err := m.loop(term); err != nil {
+		return 0, err
+	}
+	return m.exit, nil
 }
 
 func runVim(vim, path string) error {

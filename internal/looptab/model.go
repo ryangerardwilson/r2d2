@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 )
 
 const (
@@ -33,6 +35,7 @@ type model struct {
 	status  string
 	alarm   bool // status is an error
 	help    bool
+	exit    int
 	width   int
 	height  int
 	// selected is the id of the job under the cursor. It keeps the cursor
@@ -176,7 +179,11 @@ func (m *model) handleKey(key string) bool {
 		switch key {
 		case "?", "esc":
 			m.help = false
-		case "ctrl+c", "q":
+		case "h", "ctrl+c":
+			m.exit = 0
+			return true
+		case "q":
+			m.exit = quitcode.App
 			return true
 		}
 		return false
@@ -187,7 +194,11 @@ func (m *model) handleKey(key string) bool {
 		return false
 	}
 	switch key {
-	case "ctrl+c", "q", "esc":
+	case "h", "esc", "ctrl+c":
+		m.exit = 0
+		return true
+	case "q":
+		m.exit = quitcode.App
 		return true
 	case "j", "down":
 		m.cursor = cycled(m.cursor, 1, len(m.rows))
@@ -197,7 +208,7 @@ func (m *model) handleKey(key string) bool {
 		m.cursor = 0
 	case "G", "end":
 		m.cursor = len(m.rows) - 1
-	case "enter":
+	case "enter", "l":
 		m.trigger()
 	case "e":
 		m.editJobs()
@@ -317,8 +328,10 @@ func (m *model) helpView() string {
 		"",
 		"j/k    move",
 		"enter  run now",
+		"l      run now",
 		"e      edit jobs file",
 		"?      shortcuts",
+		"h      back",
 		"q      quit",
 	}
 	return strings.Join(lines, "\n") + "\n"

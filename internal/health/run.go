@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 	"golang.org/x/term"
 )
 
@@ -38,7 +39,7 @@ It checks when it opens and again on r. On a pipe it prints the rows
 and exits 0.
 
 j and k move, g and G jump to the ends, r checks again, ? shows the
-shortcuts, and q quits.
+shortcuts, h goes back, and q quits.
 `
 
 // Run opens r2d2 health.
@@ -61,9 +62,13 @@ func run(args []string, stdout, stderr io.Writer, c Checker, clock func() time.T
 		return 0
 	}
 	program := tea.NewProgram(newModel(check), tea.WithAltScreen(), tea.WithInput(os.Stdin), tea.WithOutput(stdout))
-	if _, err := program.Run(); err != nil {
+	final, err := program.Run()
+	if err != nil {
 		fmt.Fprintf(stderr, "r2d2: %s\n", err.Error())
 		return 1
+	}
+	if end, ok := final.(model); ok {
+		return quitcode.Process(end.exit)
 	}
 	return 0
 }

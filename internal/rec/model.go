@@ -5,6 +5,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 )
 
 type model struct {
@@ -20,6 +21,7 @@ type model struct {
 	cursor     int
 	recordings []recording
 	final      Result
+	exit       int
 	// scan lists the recent recordings. playback opens one in its own window.
 	scan     func() []recording
 	playback func(path string) error
@@ -124,15 +126,19 @@ func (m *model) reloadRecordings() {
 func (m model) key(key string) (tea.Model, tea.Cmd) {
 	if m.quitting() {
 		if key == "ctrl+c" {
+			m.exit = 0
 			return m, tea.Quit
 		}
 		return m, nil
 	}
-	if key == "ctrl+c" || key == "q" {
-		return m, tea.Quit
-	}
 	rows := m.items()
 	switch key {
+	case "ctrl+c", "h":
+		m.exit = 0
+		return m, tea.Quit
+	case "q":
+		m.exit = quitcode.App
+		return m, tea.Quit
 	case "j", "down":
 		m.cursor = cycled(m.cursor, 1, len(rows))
 		return m, nil
@@ -147,7 +153,7 @@ func (m model) key(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "r":
 		return m.poll()
-	case "enter":
+	case "enter", "l":
 		row := rows[m.cursor]
 		if row.path != "" {
 			return m.play(row)

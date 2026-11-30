@@ -176,18 +176,18 @@ func (m model) helpView() string {
 func (m model) shortcutLines() []string {
 	switch m.screen {
 	case scrMenu:
-		return []string{"j/k    move", "enter  open", "v      view site", "q      quit"}
+		return []string{"j/k    move", "enter  open", "l      open", "v      view site", "h      back", "q      quit"}
 	case scrEssays:
-		return []string{"enter  edit in vim", "n      new", "u/d    move the queue", "x      delete", "s      schedule", "q      back"}
+		return []string{"enter  edit in vim", "l      edit in vim", "n      new", "u/d    move the queue", "x      delete", "s      schedule", "h      back", "q      quit"}
 	case scrLanding:
-		return []string{"enter  edit", "p      portrait", "c      cover", "q      back"}
+		return []string{"enter  edit", "l      edit", "p      portrait", "c      cover", "h      back", "q      quit"}
 	case scrPages:
-		return []string{"enter  edit in vim", "n      new", "x      delete", "q      back"}
+		return []string{"enter  edit in vim", "l      edit in vim", "n      new", "x      delete", "h      back", "q      quit"}
 	case scrKeys:
-		return []string{"n      new key", "x      revoke", "q      back"}
+		return []string{"n      new key", "x      revoke", "h      back", "q      quit"}
 	case scrSchedule:
-		return []string{"enter  edit the field", "q      back"}
+		return []string{"enter  edit the field", "l      edit the field", "h      back", "q      quit"}
 	default:
-		return []string{"q      back"}
+		return []string{"h      back", "q      quit"}
 	}
 }

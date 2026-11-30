@@ -11,7 +11,7 @@ const (
 	reset = "\x1b[0m"
 )
 
-const shortcuts = "health\n\nj/k    move\ng/G    first and last\nr      reload\n?      shortcuts\nq      quit\n"
+const shortcuts = "health\n\nj/k    move\ng/G    first and last\nr      reload\n?      shortcuts\nh      back\nq      quit\n"
 
 func (m model) View() string {
 	if m.help {

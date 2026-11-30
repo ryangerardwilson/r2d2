@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 )
 
 func TestWebHidesShortcutsUntilQuestionMark(t *testing.T) {
@@ -62,4 +63,33 @@ func markedLine(view string) string {
 		}
 	}
 	return ""
+}
+
+func TestHGoesBackAndLOpensAndQQuits(t *testing.T) {
+	back, cmd := press(t, model{screen: scrEssays, help: true}, "h")
+	if cmd != nil || back.help || back.screen != scrMenu || back.exit != 0 {
+		t.Fatalf("h from help: help %v screen %v exit %d", back.help, back.screen, back.exit)
+	}
+	quit, cmd := press(t, model{screen: scrEssays, help: true}, "q")
+	if quit.exit != quitcode.App || cmd == nil {
+		t.Fatal("q from help did not quit")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("q from help did not quit")
+	}
+	menuBack, cmd := press(t, model{screen: scrMenu}, "h")
+	if menuBack.exit != 0 || cmd == nil {
+		t.Fatal("h on the web menu did not go back")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("h on the web menu did not go back")
+	}
+	opened, _ := press(t, model{screen: scrMenu, origin: "https://example.test"}, "l")
+	if opened.screen != scrEssays {
+		t.Fatalf("l opened %v", opened.screen)
+	}
+	typed, cmd := press(t, model{mode: modePrompt, screen: scrLanding}, "q")
+	if cmd != nil || typed.draft != "q" || typed.exit != 0 {
+		t.Fatalf("prompt draft %q exit %d", typed.draft, typed.exit)
+	}
 }

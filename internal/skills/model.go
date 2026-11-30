@@ -8,6 +8,8 @@ import (
 	"os"
 	"regexp"
 	"strings"
+
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 )
 
 const (
@@ -40,6 +42,7 @@ type model struct {
 	rows       []string
 	cursor     int
 	help       bool
+	exit       int
 	note       string // the clone's state
 	broken     error  // set when the directory is not the skills repository
 	writable   bool
@@ -131,7 +134,11 @@ func (m *model) helpKey(key string) bool {
 	switch key {
 	case "?", "esc":
 		m.help = false
-	case "ctrl+c", "q":
+	case "h", "ctrl+c":
+		m.exit = 0
+		return true
+	case "q":
+		m.exit = quitcode.App
 		return true
 	}
 	return false
@@ -139,7 +146,11 @@ func (m *model) helpKey(key string) bool {
 
 func (m *model) listKey(key string) bool {
 	switch key {
-	case "ctrl+c", "q", "esc":
+	case "h", "esc", "ctrl+c":
+		m.exit = 0
+		return true
+	case "q":
+		m.exit = quitcode.App
 		return true
 	case "?":
 		m.help, m.status = true, ""
@@ -151,7 +162,7 @@ func (m *model) listKey(key string) bool {
 		m.cursor = 0
 	case "G", "end":
 		m.cursor = len(m.rows) - 1
-	case "enter":
+	case "enter", "l":
 		m.edit()
 	case "n":
 		m.startNew()
@@ -548,11 +559,13 @@ func helpView() string {
 		"j/k    move",
 		"g/G    first, last",
 		"enter  edit in vim",
+		"l      edit in vim",
 		"n      new skill",
 		"rn     rename skill",
 		"d      remove skill",
 		"rr     fetch and fast-forward",
 		"?      shortcuts",
+		"h      back",
 		"q      quit",
 	}
 	return strings.Join(lines, "\n") + "\n"

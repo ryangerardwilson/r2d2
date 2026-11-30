@@ -13,6 +13,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 )
 
 func emptyRecordings() []recording { return nil }
@@ -65,10 +66,10 @@ func (f *fake) Internal(args []string) (string, string, int) {
 	return f.quitOut, f.quitErr, f.quitCode
 }
 
-func noScreen(t *testing.T) func(Client, io.Writer) (Result, error) {
-	return func(Client, io.Writer) (Result, error) {
+func noScreen(t *testing.T) func(Client, io.Writer) (Result, int, error) {
+	return func(Client, io.Writer) (Result, int, error) {
 		t.Fatal("the control screen started")
-		return Result{}, nil
+		return Result{}, 0, nil
 	}
 }
 
@@ -109,9 +110,9 @@ func TestATerminalOpensTheScreen(t *testing.T) {
 	f := &fake{}
 	opened := false
 	var out, errb bytes.Buffer
-	code := run(nil, &out, &errb, deps{widget: f, tty: true, screen: func(Client, io.Writer) (Result, error) {
+	code := run(nil, &out, &errb, deps{widget: f, tty: true, screen: func(Client, io.Writer) (Result, int, error) {
 		opened = true
-		return Result{Out: "/home/ryan/Videos/a.mp4"}, nil
+		return Result{Out: "/home/ryan/Videos/a.mp4"}, 0, nil
 	}, config: t.TempDir()})
 	if code != 0 || !opened || out.String() != "/home/ryan/Videos/a.mp4\n" {
 		t.Fatalf("code %d opened %v out %q", code, opened, out.String())
@@ -404,7 +405,7 @@ func TestQLeavesTheCameraAsItIs(t *testing.T) {
 		asked = append(asked, command)
 		return Result{Out: "recording 0:01"}
 	})
-	for _, s := range []string{"q", "ctrl+c"} {
+	for _, s := range []string{"q", "ctrl+c", "h"} {
 		next, cmd := m.Update(key(s))
 		got := next.(model)
 		if got.quitting() || len(asked) != 0 || cmd == nil {
@@ -412,6 +413,13 @@ func TestQLeavesTheCameraAsItIs(t *testing.T) {
 		}
 		if _, ok := cmd().(tea.QuitMsg); !ok {
 			t.Fatalf("%s did not leave", s)
+		}
+		want := 0
+		if s == "q" {
+			want = quitcode.App
+		}
+		if got.exit != want {
+			t.Fatalf("%s exit %d", s, got.exit)
 		}
 	}
 }

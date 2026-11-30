@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 	"golang.org/x/term"
 )
 
@@ -40,9 +41,9 @@ the camera and exits 0. On a terminal, this screen is the control system.
 
 The screen lists start, pause, resume, stop and save, fill the recording
 with you, and save and close, then the recent recordings, newest first.
-j and k move through that list. Enter runs the selected action. Enter on
-a recording plays it. q and ctrl+c leave this screen and leave the camera
-as it is.
+j and k move through that list. Enter and l run the selected action.
+Enter or l on a recording plays it. h and ctrl+c leave this screen and
+leave the camera as it is. q quits r2d2 and leaves the camera as it is.
 `
 
 var commands = map[string]bool{
@@ -56,7 +57,7 @@ type deps struct {
 	widget Widget
 	tty    bool
 	sleep  func(time.Duration)
-	screen func(Client, io.Writer) (Result, error)
+	screen func(Client, io.Writer) (Result, int, error)
 	config string
 }
 
@@ -90,13 +91,13 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	}
 	client := Client{Widget: d.widget, Sleep: d.sleep, Flags: req.flags}
 	if req.command == "" && d.tty {
-		final, err := d.screen(client, stdout)
+		final, code, err := d.screen(client, stdout)
 		if err != nil {
 			fmt.Fprintf(stderr, "r2d2: %s\n", err.Error())
 			return 1
 		}
 		show(final, stdout, stderr)
-		return 0
+		return quitcode.Process(code)
 	}
 	if req.command == "" {
 		req.command = "open"
@@ -190,14 +191,14 @@ func writeSize(path string, data []byte) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
-func runScreen(client Client, stdout io.Writer) (Result, error) {
+func runScreen(client Client, stdout io.Writer) (Result, int, error) {
 	program := tea.NewProgram(newModel(client.Do, scanVideos, playWithMpv), tea.WithAltScreen(), tea.WithInput(os.Stdin), tea.WithOutput(stdout))
 	final, err := program.Run()
 	if err != nil {
-		return Result{}, err
+		return Result{}, 0, err
 	}
 	m, _ := final.(model)
-	return m.final, nil
+	return m.final, m.exit, nil
 }
 
 func isTerminal(v any) bool {

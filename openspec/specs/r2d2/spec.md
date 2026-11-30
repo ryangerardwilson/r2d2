@@ -6,9 +6,20 @@ r2d2 is the terminal program. Running it opens a screen menu. c3po stays the age
 ## Requirements
 ### Requirement: r2d2 opens the screens
 
-The module SHALL build one command, `r2d2`. On a terminal, `r2d2` with no arguments SHALL open a screen menu and SHALL NOT print the text help. `j` and `k` SHALL move the cursor and SHALL wrap. On the last screen, `j` SHALL move to the first screen. On the first screen, `k` SHALL move to the last screen. Enter SHALL open the selected screen. `q` SHALL quit the menu. The menu and `r2d2 web` SHALL NOT write shortcut text until the operator presses `?`. `?` SHALL toggle that list, and a second `?` SHALL hide it. While the list is open, `j` and `k` SHALL NOT move. When stdout is not a terminal, `r2d2` with no arguments SHALL print the screen list and SHALL exit 0. `r2d2 help` SHALL print that same list and SHALL exit 0. The screens SHALL be `web`, `cyclotree`, `l`, `o`, `tunnel`, `gdrive`, `pass`, `deport`, `xl`, `looptab`, `slack`, `health`, and `rec`. `r2d2 version` SHALL print a line that starts with `r2d2 `. An unknown screen SHALL exit 2 and SHALL name that screen. `web`, `looptab`, `health`, and `rec` SHALL run inside r2d2. Every other screen SHALL run inside r2d2 through the c3po screen package, with the remaining arguments, including `--resume`. `musica` SHALL NOT be a screen, and the menu SHALL NOT list it. `r2d2 musica` SHALL still run inside r2d2 and SHALL NOT exit as an unknown screen: with no further arguments it SHALL show the Tesseract Musica center through the launcher's `open.sh musica`, and with arguments it SHALL call the musica `player` package. r2d2 SHALL NOT exec `c3po tui`.
+The module SHALL build one command, `r2d2`. On a terminal, `r2d2` with no arguments SHALL open a screen menu and SHALL NOT print the text help. `j` and `k` SHALL move the cursor and SHALL wrap. On the last screen, `j` SHALL move to the first screen. On the first screen, `k` SHALL move to the last screen. Enter and `l` SHALL open the selected screen. `h` SHALL do nothing on the menu. `q` SHALL quit r2d2. The menu and `r2d2 web` SHALL NOT write shortcut text until the operator presses `?`. `?` SHALL toggle that list, and a second `?` SHALL hide it. While the list is open, `j` and `k` SHALL NOT move. When stdout is not a terminal, `r2d2` with no arguments SHALL print the screen list and SHALL exit 0. `r2d2 help` SHALL print that same list and SHALL exit 0. The screens SHALL be `web`, `cyclotree`, `l`, `o`, `tunnel`, `gdrive`, `pass`, `deport`, `xl`, `looptab`, `slack`, `health`, and `rec`. `r2d2 version` SHALL print a line that starts with `r2d2 `. An unknown screen SHALL exit 2 and SHALL name that screen. `web`, `looptab`, `health`, and `rec` SHALL run inside r2d2. Every other screen SHALL run inside r2d2 through the c3po screen package, with the remaining arguments, including `--resume`. `musica` SHALL NOT be a screen, and the menu SHALL NOT list it. `r2d2 musica` SHALL still run inside r2d2 and SHALL NOT exit as an unknown screen: with no further arguments it SHALL show the Tesseract Musica center through the launcher's `open.sh musica`, and with arguments it SHALL call the musica `player` package. r2d2 SHALL NOT exec `c3po tui`.
 
 On `r2d2 web`, `j` and `k` SHALL wrap each list: the section menu, the essays, the landing fields, the pages, the API keys, and the schedule fields. On the last row, `j` SHALL move to the first row. On the first row, `k` SHALL move to the last row. An empty list SHALL leave the cursor in place. While the shortcut list is open, `j` and `k` SHALL NOT move.
+
+On a screen r2d2 implements, `h` SHALL go back one level and `q` SHALL quit r2d2. `l` SHALL do what Enter does on that screen. The screen menu has no level above it, so `h` SHALL do nothing there. A screen the menu opened SHALL exit 0 for `h`, and the menu SHALL stay. That screen SHALL exit with the app-quit status for `q`, and the menu SHALL quit. On `r2d2 web`, `h` from a section SHALL return to the web section menu, and `h` from that menu SHALL return to the screen menu. `q` on a web section, on the web section menu, and while web shortcuts are open SHALL quit r2d2. While a field is being typed, `h`, `l`, and `q` SHALL be characters in that field. `ctrl+c` SHALL leave the current screen. Screens that run through the c3po screen package keep that package's keys.
+
+#### Scenario: h goes back and l opens
+
+- **WHEN** the operator presses `h` on a web section
+- **THEN** the web section menu SHALL show
+- **WHEN** the operator presses `l` on the screen menu
+- **THEN** the selected screen SHALL open
+- **WHEN** the operator presses `q` on a screen the menu opened
+- **THEN** the menu SHALL quit
 
 #### Scenario: A terminal opens the menu
 
@@ -16,8 +27,9 @@ On `r2d2 web`, `j` and `k` SHALL wrap each list: the section menu, the essays, t
 - **THEN** a screen menu SHALL open
 - **AND** the menu SHALL list every screen
 - **AND** `j` and `k` SHALL move
-- **AND** Enter SHALL open the selected screen
-- **AND** `q` SHALL leave the menu
+- **AND** Enter and `l` SHALL open the selected screen
+- **AND** `h` SHALL leave the menu open
+- **AND** `q` SHALL quit r2d2
 
 #### Scenario: The menu hides shortcuts until question mark
 
@@ -131,7 +143,7 @@ An essay, a page, and a long landing field SHALL open in `vim -c Wrap`. The save
 - **AND** the body SHALL keep a blank line between its paragraphs
 
 ### Requirement: The looptab screen calls c3po looptab
-`r2d2 looptab` SHALL be implemented in r2d2 and SHALL NOT be dispatched through the c3po screen package. It SHALL list the jobs `looptab now` prints. `j` and `k` SHALL move and SHALL wrap. Enter SHALL run the selected job once with `looptab now` and that row's index. `q` SHALL quit. `?` SHALL toggle the shortcut list, and the list and `r2d2 looptab help` SHALL NOT print shortcut text until then. `e` SHALL call the exported c3po `looptab.JobsFile`, SHALL open that file in vim, and after vim exits SHALL call `looptab.Install` and SHALL reload the job list. With no registered file, c3po SHALL create `~/.config/c3po/looptab/jobs` from its template and register it as `jobs`. When vim is not on `PATH`, the screen SHALL say `vim is not on PATH`, SHALL stay up, and SHALL NOT install. The screen SHALL NOT shell out to `c3po`, SHALL NOT write the Looptab scheduler file or name its path, and SHALL NOT create a config directory under `~/.config/r2d2`. `r2d2 looptab --resume <id>` SHALL restore the selected job through the c3po screen session. `r2d2 looptab help` SHALL name running a job and editing the jobs file. The menu line for looptab SHALL name both.
+`r2d2 looptab` SHALL be implemented in r2d2 and SHALL NOT be dispatched through the c3po screen package. It SHALL list the jobs `looptab now` prints. `j` and `k` SHALL move and SHALL wrap. Enter and `l` SHALL run the selected job once with `looptab now` and that row's index. `h` SHALL leave the screen. `q` SHALL quit r2d2. `?` SHALL toggle the shortcut list, and the list and `r2d2 looptab help` SHALL NOT print shortcut text until then. `e` SHALL call the exported c3po `looptab.JobsFile`, SHALL open that file in vim, and after vim exits SHALL call `looptab.Install` and SHALL reload the job list. With no registered file, c3po SHALL create `~/.config/c3po/looptab/jobs` from its template and register it as `jobs`. When vim is not on `PATH`, the screen SHALL say `vim is not on PATH`, SHALL stay up, and SHALL NOT install. The screen SHALL NOT shell out to `c3po`, SHALL NOT write the Looptab scheduler file or name its path, and SHALL NOT create a config directory under `~/.config/r2d2`. `r2d2 looptab --resume <id>` SHALL restore the selected job through the c3po screen session. `r2d2 looptab help` SHALL name running a job and editing the jobs file. The menu line for looptab SHALL name both.
 
 #### Scenario: e installs through c3po
 - **WHEN** nothing is registered and the operator presses `e` and vim saves a job line
