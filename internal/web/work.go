@@ -162,6 +162,9 @@ func (m *model) take(ans answer) {
 	}
 	if ans.posts != nil {
 		m.site.posts = orderPosts(ans.posts, time.Now())
+		if m.site.posts == nil {
+			m.site.posts = []Post{} // an empty list has arrived; nil is a list not read yet
+		}
 	}
 	if ans.sched != nil && ans.sched.Zone != "" {
 		m.site.sched = *ans.sched
@@ -278,7 +281,7 @@ func isRead(in intent) bool {
 	}
 }
 
-// workLine is what the frame says while the worker is busy.
+// workLine is what the frame says while the worker is busy. The comet follows the words while a read is queued.
 func (m model) workLine() string {
 	if len(m.work) == 0 {
 		return ""
@@ -286,6 +289,9 @@ func (m model) workLine() string {
 	line := m.work[0].intent.label()
 	if len(m.work) > 1 {
 		line += fmt.Sprintf(", %d more", len(m.work)-1)
+	}
+	if m.reading() {
+		line += "  " + comet(m.frame)
 	}
 	return line
 }

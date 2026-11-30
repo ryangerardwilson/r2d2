@@ -10,8 +10,17 @@ import (
 )
 
 // Update never waits on the site. A key changes local state and paints; a write or a remote read goes on the
-// worker (work.go) as an intent the frame already shows.
+// worker (work.go) as an intent the frame already shows. While a read is queued, a tick moves the comet
+// (comet.go).
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if _, ok := msg.(tickMsg); ok {
+		return m.onTick()
+	}
+	next, cmd := m.handle(msg)
+	return next.(model).withTick(cmd, m.runningID())
+}
+
+func (m model) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height

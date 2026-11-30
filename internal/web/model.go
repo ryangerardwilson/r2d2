@@ -45,6 +45,8 @@ type model struct {
 	site     site
 	work     []job // the worker's queue; work[0] is running when running is true
 	running  bool
+	ticking  bool // a comet tick is in flight
+	frame    int  // the comet's step
 	lastID   int
 	quitting bool
 	exit     int // 0 goes back; quitcode.App quits r2d2

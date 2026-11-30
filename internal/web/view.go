@@ -65,7 +65,7 @@ func (m model) writeChoices(b *strings.Builder, labels []string) {
 func (m model) writeEssays(b *strings.Builder) {
 	posts := m.essays()
 	if len(posts) == 0 {
-		b.WriteString("  no essays\n")
+		b.WriteString(m.vacant("no essays"))
 		return
 	}
 	loc, now := loadZone(m.schedView().Zone), time.Now()
@@ -85,7 +85,7 @@ func (m model) writeEssays(b *strings.Builder) {
 func (m model) writeRows(b *strings.Builder) {
 	rows := m.rows()
 	if len(rows) == 0 {
-		b.WriteString("  loading\n")
+		b.WriteString(m.vacant("loading"))
 		return
 	}
 	start, end := m.window(len(rows))
@@ -107,7 +107,7 @@ func (m model) writeRows(b *strings.Builder) {
 func (m model) writePages(b *strings.Builder) {
 	pages := m.pageList()
 	if len(pages) == 0 {
-		b.WriteString("  no pages\n")
+		b.WriteString(m.vacant("no pages"))
 		return
 	}
 	start, end := m.window(len(pages))
@@ -125,7 +125,7 @@ func (m model) writePages(b *strings.Builder) {
 func (m model) writeKeys(b *strings.Builder) {
 	keys := m.keyList()
 	if len(keys) == 0 {
-		b.WriteString("  no keys\n")
+		b.WriteString(m.vacant("no keys"))
 		return
 	}
 	start, end := m.window(len(keys))
