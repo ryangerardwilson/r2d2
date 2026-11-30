@@ -29,12 +29,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case vimDone:
 		return m.afterVim(msg)
-	case pulseMsg:
-		if msg.id != m.pulseID || !m.proofing() {
-			return m, nil
-		}
-		m.pulse++
-		return m, proofTick(msg.id)
 	default:
 		return m, nil
 	}

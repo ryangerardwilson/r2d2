@@ -86,11 +86,7 @@ func (m *model) startNext() tea.Cmd {
 		return nil
 	}
 	m.running = true
-	cmd := m.command(m.work[0])
-	if !m.proofing() {
-		return cmd
-	}
-	return tea.Batch(cmd, m.beginPulse())
+	return m.command(m.work[0])
 }
 
 // command sends one job. It captures the client and the caches as they are now; the model is not touched
@@ -132,20 +128,13 @@ func (m model) finish(msg doneMsg) (tea.Model, tea.Cmd) {
 		m.status = m.saving()
 	}
 	cmd := m.startNext()
-	if !m.proofing() {
-		m.pulseID++
-	}
 	return m, cmd
 }
 
-// answered reports whether the write is known not to have landed. A site
-// reply, or a proofread that failed before the request, means it did not.
+// answered reports whether the write is known not to have landed. A site reply means it did not.
 func answered(err error) bool {
 	var api *APIError
-	if errors.As(err, &api) {
-		return true
-	}
-	return errors.Is(err, errProof) || errors.Is(err, errNoGrok)
+	return errors.As(err, &api)
 }
 
 // reloadAfter is the read that shows what a failed write left on the site,
@@ -284,74 +273,10 @@ func (m model) workLine() string {
 		return ""
 	}
 	line := m.work[0].intent.label()
-	if m.proofing() {
-		line = proofGlow(m.pulse)
-	}
 	if len(m.work) > 1 {
 		line += fmt.Sprintf(", %d more", len(m.work)-1)
 	}
 	return line
-}
-
-// proofFrame is how long one step of the proofreading mark stays put.
-const proofFrame = 100 * time.Millisecond
-
-// pulseMsg advances the proofreading mark. A tick from an older generation is ignored.
-type pulseMsg struct{ id int }
-
-func (m model) proofing() bool {
-	return m.running && len(m.work) > 0 && m.work[0].intent.label() == "proofreading"
-}
-
-func (m *model) beginPulse() tea.Cmd {
-	m.pulse = 0
-	m.pulseID++
-	return proofTick(m.pulseID)
-}
-
-func proofTick(id int) tea.Cmd {
-	return tea.Tick(proofFrame, func(time.Time) tea.Msg {
-		return pulseMsg{id: id}
-	})
-}
-
-func proofGlow(frame int) string {
-	const track = "proofreading ··········"
-	runes := []rune(track)
-	head := frame % len(runes)
-	var b strings.Builder
-	for i, r := range runes {
-		d := ringDist(i, head, len(runes))
-		b.WriteString(proofShade(d))
-		if d == 0 {
-			b.WriteString("\x1b[7m")
-		}
-		b.WriteRune(r)
-		b.WriteString("\x1b[0m")
-	}
-	return b.String()
-}
-
-func ringDist(i, head, n int) int {
-	d := i - head
-	if d < 0 {
-		d = -d
-	}
-	if other := n - d; other < d {
-		return other
-	}
-	return d
-}
-
-func proofShade(d int) string {
-	switch d {
-	case 0:
-		return "\x1b[1;97m"
-	case 1:
-		return "\x1b[1m"
-	default:
-		return "\x1b[90m"
-	}
 }
 
 // essays is the essay list the screen draws: the site's last list with each pending intent applied in order.
@@ -628,21 +553,18 @@ func (in dropEssay) send(c *Client, _ site) (answer, error) {
 	return readQueue(c, qa, "deleted")
 }
 
-// saveEssay proofreads an essay with grok, then saves it. An empty slug is a new essay.
+// saveEssay saves an essay. An empty slug is a new essay.
 type saveEssay struct{ slug, title, body string }
 
-func (saveEssay) label() string { return "proofreading" }
+func (saveEssay) label() string { return "saving" }
 
 func (in saveEssay) send(c *Client, _ site) (answer, error) {
-	title, body, err := proofPairText(in.title, in.body)
-	if err != nil {
-		return answer{}, err
-	}
 	var qa QueueAnswer
+	var err error
 	if in.slug == "" {
-		qa, err = c.CreatePost(title, body)
+		qa, err = c.CreatePost(in.title, in.body)
 	} else {
-		qa, err = c.PutPost(in.slug, title, body)
+		qa, err = c.PutPost(in.slug, in.title, in.body)
 	}
 	if err != nil {
 		return answer{}, err
@@ -652,14 +574,10 @@ func (in saveEssay) send(c *Client, _ site) (answer, error) {
 
 type savePage struct{ slug, title, body string }
 
-func (savePage) label() string { return "proofreading" }
+func (savePage) label() string { return "saving" }
 
 func (in savePage) send(c *Client, _ site) (answer, error) {
-	title, body, err := proofPairText(in.title, in.body)
-	if err != nil {
-		return answer{}, err
-	}
-	pa, err := c.PutPage(Page{Slug: in.slug, Title: title, Body: body})
+	pa, err := c.PutPage(Page{Slug: in.slug, Title: in.title, Body: in.body})
 	if err != nil {
 		return answer{}, err
 	}
@@ -683,23 +601,14 @@ func (in dropPage) send(c *Client, _ site) (answer, error) {
 // elsewhere since the section opened is not written back over.
 type editField struct{ key, value string }
 
-func (in editField) label() string {
-	if proseField(in.key) && strings.TrimSpace(in.value) != "" {
-		return "proofreading"
-	}
-	return "saving"
-}
+func (editField) label() string { return "saving" }
 
 func (in editField) send(c *Client, _ site) (answer, error) {
-	value, err := proofField(in.key, in.value)
-	if err != nil {
-		return answer{}, err
-	}
 	current, err := c.GetLanding()
 	if err != nil {
 		return answer{}, err
 	}
-	saved, err := c.PutLanding(withField(current, in.key, value))
+	saved, err := c.PutLanding(withField(current, in.key, in.value))
 	if err != nil {
 		return answer{}, err
 	}

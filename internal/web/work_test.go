@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -355,5 +356,61 @@ func TestAWriteWithNoReplyReloadsItsSection(t *testing.T) {
 	}
 	if got.status != "could not reach the site" {
 		t.Fatalf("status %q", got.status)
+	}
+}
+
+func TestTextSavesWriteTheTypedWords(t *testing.T) {
+	if (saveEssay{}).label() != "saving" || (savePage{}).label() != "saving" || (editField{}).label() != "saving" {
+		t.Fatal("label")
+	}
+	f := newFakeSite(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/proof" {
+			t.Fatal("proof route")
+		}
+		raw, _ := io.ReadAll(r.Body)
+		switch r.URL.Path {
+		case "/api/v1/posts":
+			var got map[string]string
+			if json.Unmarshal(raw, &got) != nil || got["title"] != "A titel" || got["body"] != "This is teh body." {
+				t.Fatalf("essay %s", raw)
+			}
+			writeQueue(w, []Post{{Slug: "a-titel", Title: got["title"], Body: got["body"], PublishedAt: days(1)}})
+		case "/api/v1/pages/about":
+			var page Page
+			if json.Unmarshal(raw, &page) != nil || page.Title != "A titel" || page.Body != "teh" {
+				t.Fatalf("page %s", raw)
+			}
+			_ = json.NewEncoder(w).Encode(PageAnswer{Page: page, Pages: []Page{page}})
+		case "/api/v1/landing":
+			if r.Method == http.MethodGet {
+				_, _ = w.Write([]byte(`{"hero":"old"}`))
+				return
+			}
+			var landing Landing
+			if json.Unmarshal(raw, &landing) != nil || (landing.Hero != "now and tehn" && landing.Hero != "") {
+				t.Fatalf("landing %s", raw)
+			}
+			_ = json.NewEncoder(w).Encode(landing)
+		default:
+			t.Fatalf("%s %s", r.Method, r.URL.Path)
+		}
+	})
+	client := &Client{Origin: f.srv.URL, Token: "t"}
+	if _, err := (saveEssay{title: "A titel", body: "This is teh body."}).send(client, site{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (savePage{slug: "about", title: "A titel", body: "teh"}).send(client, site{}); err != nil {
+		t.Fatal(err)
+	}
+	ans, err := (editField{key: "hero", value: "now and tehn"}).send(client, site{})
+	if err != nil || ans.landing == nil || ans.landing.Hero != "now and tehn" {
+		t.Fatalf("%v %v", ans.landing, err)
+	}
+	if _, err := (editField{key: "hero", value: ""}).send(client, site{}); err != nil {
+		t.Fatal(err)
+	}
+	line := model{running: true, width: 80, height: 24, work: []job{{id: 1, intent: saveEssay{title: "A", body: "B"}}}}.View()
+	if strings.Contains(line, "\x1b[") || !strings.Contains(line, "saving") || strings.Contains(line, "proofreading") {
+		t.Fatalf("line %q", line)
 	}
 }
