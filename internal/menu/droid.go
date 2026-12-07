@@ -21,30 +21,38 @@ const (
 	blinkEvery = 420 * time.Millisecond
 )
 
-// droidArt is an original drawing of R2-D2: a domed head, one round photoreceptor, a barrel body with
-// panel lines, and three feet. It has no letters.
+// droidArt is the R2-D2 picture: a domed head, one photoreceptor, a barrel body, and three feet.
+// The letters I, J, L, and O are part of the picture.
 var droidArt = []string{
-	`         .-""""-.`,
-	`       .'        '.`,
-	`      /   .----.   \`,
-	`     |   /      \   |`,
-	`     |  |  (@)   |  |`,
-	`     |   \      /   |`,
-	`      \   '----'   /`,
-	`       '.        .'`,
-	`         '-....-'`,
-	`      .----------.`,
-	`     | []      [] |`,
-	`     | ||      || |`,
-	`     |__||____||__|`,
-	`    /    ||        \`,
-	`   |     ||         |`,
-	`    \____||________/`,
+	"             ______             ",
+	"          ,-'//__\\\\`-.          ",
+	"        ,'  ____      `.        ",
+	"       /   / ,-.-.      \\       ",
+	"      (/# /__`-'_| || || )      ",
+	"      ||# []/()] O || || |      ",
+	"    __`------------------'__    ",
+	"   |--| |<=={_______}=|| |--|   ",
+	"   |  | |-------------|| |  |   ",
+	"   |  | |={_______}==>|| |  |   ",
+	"   |  | |   |: _ :|   || |  |   ",
+	"   > _| |___|:===:|   || |__<   ",
+	"   :| | __| |: - :|   || | |:   ",
+	"   :| | ==| |: _ :|   || | |:   ",
+	"   :| | ==|_|:===:|___||_| |:   ",
+	"   :| |___|_|:___:|___||_| |:   ",
+	"   :| |||   ||/_\\|| ||| -| |:   ",
+	"   ;I_|||[]_||\\_/|| ||| -|_I;   ",
+	"   |_ |__________________| _|   ",
+	"   | `\\\\\\___|____|____/_//' |   ",
+	"   J : |     \\____/     | : L   ",
+	"  _|_: |      |__|      | :_|_  ",
+	"-/ _-_.'    -/    \\-    `.-_- \\-",
+	"/______\\    /______\\    /______\\",
 }
 
 const (
-	domeLines = 9 // the first lines of droidArt are the dome
-	eyeRow    = 4 // the photoreceptor is the @ on this line
+	domeLines = 6 // the first lines of droidArt are the dome, through the photoreceptor
+	eyeRow    = 5 // the photoreceptor is the O on this line
 )
 
 // droidTick reveals the next line while the droid is drawn, and blinks the photoreceptor once it is whole.
@@ -100,12 +108,12 @@ func paintArt(i int, line string, dim bool) string {
 	if i != eyeRow {
 		return paint(styleActive, line)
 	}
-	at := strings.IndexByte(line, '@')
+	at := strings.IndexByte(line, 'O')
 	eye := styleActive
 	if dim {
 		eye = styleMuted
 	}
-	return paint(styleActive, line[:at]) + paint(eye, "@") + paint(styleActive, line[at+1:])
+	return paint(styleActive, line[:at]) + paint(eye, "O") + paint(styleActive, line[at+1:])
 }
 
 // paint wraps the visible part of s in style and leaves its leading spaces plain.

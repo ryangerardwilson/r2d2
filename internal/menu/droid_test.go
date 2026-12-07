@@ -45,8 +45,17 @@ func artLine(i int) string { return droidLines(i+1, 0, false)[i] }
 
 func TestTheDroidDrawsFromTheDome(t *testing.T) {
 	art := strings.Join(droidArt, "\n")
-	if len(droidArt) > 16 || artWidth() > 36 || regexp.MustCompile(`[A-Za-z]`).MatchString(art) {
-		t.Fatalf("%d lines, %d wide\n%s", len(droidArt), artWidth(), art)
+	only := regexp.MustCompile(`[^A-Za-z]`).ReplaceAllString(art, "")
+	if len(droidArt) != 24 || artWidth() != 32 || strings.Trim(only, "IJLO") != "" {
+		t.Fatalf("%d lines, %d wide, letters %s", len(droidArt), artWidth(), only)
+	}
+	for _, r := range "IJLO" {
+		if !strings.ContainsRune(only, r) {
+			t.Fatalf("missing %c", r)
+		}
+	}
+	if strings.Contains(art, "quit") || strings.Contains(art, "j/k") || strings.Contains(art, "musica") {
+		t.Fatal("the picture contains a forbidden word")
 	}
 	dome := artLine(0)
 	var m tea.Model = model{}
@@ -86,8 +95,8 @@ func TestTheFinishedDroidBlinksOnlyItsEye(t *testing.T) {
 	if anySGR.ReplaceAllString(before, "") != anySGR.ReplaceAllString(after, "") {
 		t.Fatalf("the outline changed\n%s\n%s", before, after)
 	}
-	lit := styleActive + "@" + styleReset
-	dim := styleMuted + "@" + styleReset
+	lit := styleActive + "O" + styleReset
+	dim := styleMuted + "O" + styleReset
 	if !strings.Contains(before, lit) || !strings.Contains(after, dim) {
 		t.Fatalf("eye\n%q\n%q", before, after)
 	}
