@@ -20,9 +20,8 @@ type model struct {
 	help   bool
 	width  int
 	height int
-	shown  int  // droid lines revealed so far
-	dim    bool // the photoreceptor is dim on this blink
-	facts  facts
+	shown int // droid lines revealed so far
+	facts facts
 }
 
 type cameBack struct{ err error }
@@ -128,7 +127,7 @@ func (m model) View() string {
 	if m.status != "" {
 		rest = append(rest, "", m.status)
 	}
-	art := droidLines(m.fitted(len(rest)), m.width, m.dim)
+	art := droidLines(m.fitted(len(rest)), m.width)
 	if len(art) > 0 {
 		art = append(art, "")
 	}

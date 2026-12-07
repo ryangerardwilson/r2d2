@@ -41,7 +41,7 @@ func plainScreenRows(t *testing.T, view string) {
 }
 
 // artLine is line i of the droid as it is painted with no width and a lit photoreceptor.
-func artLine(i int) string { return droidLines(i+1, 0, false)[i] }
+func artLine(i int) string { return droidLines(i+1, 0)[i] }
 
 func TestTheDroidDrawsFromTheDome(t *testing.T) {
 	art := strings.Join(droidArt, "\n")
@@ -77,31 +77,26 @@ func TestTheDroidDrawsFromTheDome(t *testing.T) {
 	}
 }
 
-func TestTheFinishedDroidBlinksOnlyItsEye(t *testing.T) {
+func TestTheFinishedDroidStaysWhite(t *testing.T) {
 	var m tea.Model = model{}
 	var cmd tea.Cmd
 	for range droidArt {
-		m, cmd = tickOnce(t, m)
+		next, c := m.Update(droidTick{})
+		m, cmd = next, c
 	}
-	if m.(model).shown != len(droidArt) || cmd == nil {
-		t.Fatalf("shown %d of %d", m.(model).shown, len(droidArt))
+	if m.(model).shown != len(droidArt) || cmd != nil {
+		t.Fatalf("shown %d cmd %v", m.(model).shown, cmd)
 	}
-	before := m.View()
-	m, _ = tickOnce(t, m)
-	after := m.View()
-	if before == after {
-		t.Fatal("the photoreceptor did not blink")
+	view := m.View()
+	for i := range droidArt {
+		line := artLine(i)
+		if !strings.Contains(view, line) || !strings.Contains(line, styleActive) || strings.Contains(line, styleMuted) {
+			t.Fatalf("line %d %q", i, line)
+		}
 	}
-	if anySGR.ReplaceAllString(before, "") != anySGR.ReplaceAllString(after, "") {
-		t.Fatalf("the outline changed\n%s\n%s", before, after)
-	}
-	lit := styleActive + "O" + styleReset
-	dim := styleMuted + "O" + styleReset
-	if !strings.Contains(before, lit) || !strings.Contains(after, dim) {
-		t.Fatalf("eye\n%q\n%q", before, after)
-	}
-	if strings.Replace(before, lit, dim, 1) != after {
-		t.Fatalf("more than the photoreceptor changed\n%q\n%q", before, after)
+	again, cmd := m.Update(droidTick{})
+	if cmd != nil || again.View() != view {
+		t.Fatal("a finished figure kept changing")
 	}
 }
 
@@ -138,7 +133,7 @@ func TestTheDroidIsCentered(t *testing.T) {
 	var m tea.Model = model{shown: len(droidArt)}
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 60})
 	indent := strings.Repeat(" ", (80-artWidth())/2)
-	for i, line := range droidLines(len(droidArt), 80, false) {
+	for i, line := range droidLines(len(droidArt), 80) {
 		if !strings.HasPrefix(line, indent+droidArt[i][:len(droidArt[i])-len(strings.TrimLeft(droidArt[i], " "))]) {
 			t.Fatalf("line %d %q", i, line)
 		}
