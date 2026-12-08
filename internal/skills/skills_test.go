@@ -14,19 +14,28 @@ import (
 	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 )
 
-// fixture is a bare remote that stands in for GitHub, and a working copy
-// path that does not exist yet.
+// fixture is a bare remote that stands in for GitHub, a working copy path
+// that does not exist yet, and a fake c3po on PATH that writes to them.
 type fixture struct {
-	t      *testing.T
-	remote string
-	dir    string
-	hosts  *fakeHosts // the hosts of the last model
+	t        *testing.T
+	remote   string
+	dir      string
+	stage    string     // where the screen puts the drafts vim edits
+	log      string     // the fake c3po's call log
+	private  string     // the fake c3po's private skills
+	gitCalls []string   // the git subcommands r2d2 itself ran
+	hosts    *fakeHosts // the hosts of the last model
 }
 
 func newFixture(t *testing.T, skills ...string) *fixture {
 	t.Helper()
 	root := t.TempDir()
-	f := &fixture{t: t, remote: filepath.Join(root, "remote.git"), dir: filepath.Join(root, "share", "skills")}
+	f := &fixture{t: t, remote: filepath.Join(root, "remote.git"), dir: filepath.Join(root, "share", "skills"),
+		stage: filepath.Join(root, "drafts")}
+	if err := os.Mkdir(f.stage, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.log, f.private = installFakeC3PO(t)
 	f.git(root, "init", "--quiet", "--bare", "--initial-branch=main", f.remote)
 	seed := filepath.Join(root, "seed")
 	f.git(root, "clone", "--quiet", f.remote, seed)
@@ -42,11 +51,17 @@ func newFixture(t *testing.T, skills ...string) *fixture {
 
 func (f *fixture) git(dir string, args ...string) string {
 	f.t.Helper()
-	out, err := runGit(context.Background(), dir, args...)
+	out, err := ownerGit(context.Background(), dir, args...)
 	if err != nil {
 		f.t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
 	return out
+}
+
+// screenGit is the screen's git, recording each subcommand it runs.
+func (f *fixture) screenGit(ctx context.Context, dir string, args ...string) (string, error) {
+	f.gitCalls = append(f.gitCalls, args[0])
+	return runGit(ctx, dir, args...)
 }
 
 func (f *fixture) write(dir, rel, body string) {
@@ -61,17 +76,20 @@ func (f *fixture) write(dir, rel, body string) {
 }
 
 func (f *fixture) repo() *repo {
-	return &repo{dir: f.dir, remote: f.remote, git: runGit}
+	return &repo{dir: f.dir, remote: f.remote, git: f.screenGit}
 }
 
 // model opens the working copy as the screen does. vim appends text to the
-// file it opens, unless text is empty. The hosts are fakes in f.hosts.
+// file it opens, unless text is empty. c3po is the fake on PATH, and the
+// hosts are fakes in f.hosts.
 func (f *fixture) model(text string) *model {
 	m := &model{
-		repo:    f.repo(),
-		lookVim: func() (string, error) { return "vim", nil },
-		openVim: func(_, path string) error { return appendText(path, text) },
-		busy:    func(string) {},
+		repo:      f.repo(),
+		lookVim:   func() (string, error) { return "vim", nil },
+		openVim:   func(_, path string) error { return appendText(path, text) },
+		busy:      func(string) {},
+		c3po:      runC3PO,
+		stageRoot: f.stage,
 	}
 	f.hosts = newFakeHosts(f.t, m, f.dir)
 	m.hosts, m.run = f.hosts.hosts(), f.hosts.run
@@ -255,11 +273,6 @@ func TestCreateCommitsAndPushes(t *testing.T) {
 	if string(saved) != "\nUse it to deploy.\n" {
 		t.Fatalf("SKILL.md = %q", saved)
 	}
-	author := f.git(f.remote, "log", "-1", "--format=%an <%ae>|%cn <%ce>", "main")
-	want := authorName + " <" + authorMail + ">"
-	if author != want+"|"+want {
-		t.Fatalf("author = %q", author)
-	}
 	if m.rows[m.clamp()] != "deploy" {
 		t.Fatalf("cursor on %q", m.rows[m.clamp()])
 	}
@@ -299,8 +312,8 @@ func TestCreateEmptiedFileAddsNothing(t *testing.T) {
 	if _, err := os.Stat(m.repo.skillDir("deploy")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("directory left: %v", err)
 	}
-	if len(f.subjects()) != 1 || len(m.rows) != 0 {
-		t.Fatalf("committed or listed: %v %v", f.subjects(), m.rows)
+	if len(f.subjects()) != 1 || len(m.rows) != 0 || len(f.calls()) != 0 || len(f.drafts()) != 0 {
+		t.Fatalf("committed or listed: %v %v %v %v", f.subjects(), m.rows, f.calls(), f.drafts())
 	}
 }
 

@@ -1,7 +1,8 @@
 // Package skills is r2d2 skills, the screen over the skills repository. It
 // keeps a clone of github.com/ryangerardwilson/skills, lists its skills, and
-// creates, edits, and deletes them in vim. Each change is committed and
-// pushed to main, and then installed for Grok Build, Claude Code, and Codex.
+// creates, edits, and deletes them in vim. Each write is a c3po skills
+// command, which commits and pushes a public skill to main; r2d2 then
+// installs it for Grok Build, Claude Code, and Codex.
 package skills
 
 import (
@@ -36,9 +37,26 @@ n asks for a name and opens a new SKILL.md in vim. A name is lowercase
 letters, digits, and hyphens, and does not start or end with a hyphen.
 rn renames the selected skill. The field starts as the current name.
 enter and l open the selected SKILL.md in vim. d removes the selected skill
-after y. Each one commits Add, Update, Remove, or Rename <name> as Ryan
-Gerard Wilson and pushes main, never with force. A failed push stays on
-screen and keeps the commit, and nothing is installed.
+after y. vim edits a draft outside the clone, and r2d2 runs no git for a
+write: each one is a c3po command,
+
+  c3po skills save --tier <tier> --name <name> --path <draft> --repo <clone>
+  c3po skills remove --tier public --name <name> --repo <clone>
+  c3po skills rename --tier public --from <old> --to <new> --repo <clone>
+
+which commits Add, Update, Remove, or Rename <name> as Ryan Gerard Wilson
+and pushes main, never with force. A failed push stays on screen and keeps
+the commit, and nothing is installed. c3po refuses a write from an agent.
+
+Each skill has a tier, public or private. The listed skills are public.
+tab in the n prompt makes the new skill private. A private skill is never
+written to the clone; until its store is chosen c3po refuses the save, and
+the screen shows why and keeps the draft. A private skill cannot take the
+name of a public one.
+
+p asks for a private skill and shows the diff of c3po skills promote
+--name <name>, which writes nothing. y runs it again with --apply; n
+writes nothing.
 
 After a push, r2d2 installs the commit for each host and checks that the
 installed plugins/r2d2-skills/skills tree matches it:
@@ -109,6 +127,7 @@ func show() (int, error) {
 	defer term.close()
 	m := &model{
 		repo:    &repo{dir: dir, remote: remoteURL, git: runGit},
+		c3po:    runC3PO,
 		hosts:   hostsFor(home, claudeConfigDir(home)),
 		run:     runHost,
 		lookVim: func() (string, error) { return exec.LookPath("vim") },

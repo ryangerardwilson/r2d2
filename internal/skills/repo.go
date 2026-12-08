@@ -18,21 +18,18 @@ const (
 	// remoteURL is the source of truth. main on it is what every host installs.
 	remoteURL = "https://github.com/ryangerardwilson/skills"
 	// skillRoot holds one directory per skill, inside the r2d2-skills plugin.
-	skillRoot  = "plugins/r2d2-skills/skills"
-	branch     = "main"
-	authorName = "Ryan Gerard Wilson"
-	authorMail = "98247320+ryangerardwilson@users.noreply.github.com"
-	// gitTimeout bounds one git command, a clone or a push included.
+	skillRoot = "plugins/r2d2-skills/skills"
+	branch    = "main"
+	// gitTimeout bounds one git command, a clone included.
 	gitTimeout = 2 * time.Minute
 )
-
-var errNothing = errors.New("nothing to commit")
 
 // gitFunc runs git in dir and returns its trimmed output.
 type gitFunc func(ctx context.Context, dir string, args ...string) (string, error)
 
-// repo is the working copy of the skills repository. r2d2 is its only
-// writer: it never resets, stashes, or force-pushes it.
+// repo is the working copy of the skills repository. r2d2 clones, fetches,
+// and fast-forwards it, and never resets, stashes, or force-pushes it. A
+// skill write is a c3po operation; r2d2 runs no git for one.
 type repo struct {
 	dir    string
 	remote string
@@ -42,7 +39,7 @@ type repo struct {
 // state is what opening or refreshing the working copy found.
 type state struct {
 	note     string // the clone's state, shown beside the title
-	writable bool   // HEAD is main, so a skill may be committed
+	writable bool   // HEAD is main, so a skill may be saved
 	broken   error  // the directory is not this repository, or it cannot be cloned
 }
 
@@ -54,17 +51,13 @@ func defaultDir() (string, error) {
 	return filepath.Join(home, ".local", "share", "r2d2", "skills"), nil
 }
 
-// runGit runs git with prompts off and the owner as author and committer.
+// runGit runs git with prompts off.
 func runGit(ctx context.Context, dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(),
-		"GIT_TERMINAL_PROMPT=0",
-		"GIT_AUTHOR_NAME="+authorName, "GIT_AUTHOR_EMAIL="+authorMail,
-		"GIT_COMMITTER_NAME="+authorName, "GIT_COMMITTER_EMAIL="+authorMail,
-	)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	out, err := cmd.CombinedOutput()
 	text := strings.TrimSpace(string(out))
 	if err != nil {
@@ -259,57 +252,12 @@ func (r *repo) skillFile(name string) string {
 	return filepath.Join(r.skillDir(name), "SKILL.md")
 }
 
-// scaffold writes an empty SKILL.md for a new skill. The file stays empty
-// until vim saves it. It refuses a name whose directory is already there.
-func (r *repo) scaffold(name string) (string, error) {
-	dir := r.skillDir(name)
-	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
-		return "", err
-	}
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			return "", fmt.Errorf("%s already exists", name)
-		}
-		return "", err
-	}
-	path := r.skillFile(name)
-	if err := os.WriteFile(path, nil, 0o644); err != nil {
-		return "", err
-	}
-	return path, nil
-}
-
-// commit records only the skill's own paths. Other changes in the worktree
-// stay as they are.
-func (r *repo) commit(ctx context.Context, name, message string) error {
-	path := skillRoot + "/" + name
-	if _, err := r.git(ctx, r.dir, "add", "--all", "--", path); err != nil {
-		return err
-	}
-	status, err := r.git(ctx, r.dir, "status", "--porcelain", "--", path)
+// head is the commit HEAD names, or empty when it cannot be read. A c3po
+// write that moved it made a commit.
+func (r *repo) head(ctx context.Context) string {
+	out, err := r.git(ctx, r.dir, "rev-parse", "--verify", "--quiet", "HEAD")
 	if err != nil {
-		return err
+		return ""
 	}
-	if status == "" {
-		return errNothing
-	}
-	_, err = r.git(ctx, r.dir, "commit", "--quiet", "-m", message, "--", path)
-	return err
-}
-
-// move renames one skill directory and commits that rename.
-func (r *repo) move(ctx context.Context, from, to, message string) error {
-	oldPath := skillRoot + "/" + from
-	newPath := skillRoot + "/" + to
-	if _, err := r.git(ctx, r.dir, "mv", "--", oldPath, newPath); err != nil {
-		return err
-	}
-	_, err := r.git(ctx, r.dir, "commit", "--quiet", "-m", message, "--", oldPath, newPath)
-	return err
-}
-
-// push sends main to origin/main. It never forces.
-func (r *repo) push(ctx context.Context) error {
-	_, err := r.git(ctx, r.dir, "push", "--quiet", "origin", "refs/heads/"+branch+":refs/heads/"+branch)
-	return err
+	return out
 }

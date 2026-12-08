@@ -116,6 +116,8 @@ func decodeKey(data []byte) string {
 	switch data[0] {
 	case 0x03:
 		return "ctrl+c"
+	case '\t':
+		return "tab"
 	case 0x1b:
 		return "esc"
 	case '\r', '\n':
