@@ -140,9 +140,9 @@ func TestEmptyCommitInstallsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.save("alpha", tierPublic, path, "Update alpha")
-	if len(f.hosts.calls) != 0 || m.status != "nothing to commit for alpha" || len(f.calls()) != 1 {
-		t.Fatalf("hosts %v status %q c3po %v", f.hosts.calls, m.status, f.calls())
+	m.save("alpha", path, "Update alpha")
+	if len(f.hosts.calls) != 0 || m.status != "nothing to commit for alpha" || len(f.writes) != 1 {
+		t.Fatalf("hosts %v status %q c3po %v", f.hosts.calls, m.status, f.writes)
 	}
 	if len(f.subjects()) != 1 || len(f.drafts()) != 0 {
 		t.Fatalf("pushed %v drafts %v", f.subjects(), f.drafts())

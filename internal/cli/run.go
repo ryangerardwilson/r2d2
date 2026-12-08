@@ -44,7 +44,8 @@ const helpUsage = `r2d2 is the terminal program. c3po is the agent CLI.
   r2d2 rec [start|pause|resume|stop|focus|quit|status|toggle]
     the camera in the corner of a screen recording, and its controls
   r2d2 skills
-    create, edit, and delete the shared skills in vim; each change is pushed
+    the public and private skills menu; edit one in vim, and a public change
+    is pushed
   r2d2 version
   r2d2 help
 

@@ -8,7 +8,8 @@
 
 ## Skills (no slice in the note's build order)
 
-- [ ] S.1 Call the c3po skill operation for add, update, rename, and remove, and drop the screen's own git writes
-- [x] S.2 Show and set the tier on a skill; refuse a private name that a public skill holds
-- [x] S.3 A promote action that shows the diff and writes only after the operator confirms
-- [ ] S.4 Tests that a private save writes nothing to the skills repository and an agent caller is refused (`GOWORK=off go test ./...`)
+- [x] S.1 Call the exported c3po skills functions in process for add, update, rename, remove, and promote, and drop the `exec c3po` and the screen's own git writes
+- [x] S.2 Open a menu of Public and Private; Public offers no private tier, and neither list takes a name the other holds
+- [x] S.3 `p` on the Private list shows the diff of the selected skill and writes only after `y`, then removes the private copy
+- [x] S.5 The Private list creates, edits, deletes, and renames one SKILL.md through c3po `List`, `Get`, `Save`, `Remove`, and `Rename`, with no push and no host refresh
+- [ ] S.4 Tests that a private save writes nothing to the skills repository and an agent caller is refused (`GOWORK=off go test ./...`); blocked until a c3po with `List` and `Get` is published and required

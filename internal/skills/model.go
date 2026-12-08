@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	c3poskills "github.com/ryangerardwilson/c3po/skills"
 	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 )
 
@@ -37,8 +38,11 @@ type screen interface {
 	readKey() (string, error)
 }
 
-// model is the skill list over the working copy.
+// model is one skill list: the public skills in the working copy, or the
+// private skills c3po lists. Both lists share the working copy, which
+// names the public skills and receives a promotion.
 type model struct {
+	tier       tier
 	repo       *repo
 	rows       []string
 	cursor     int
@@ -49,13 +53,12 @@ type model struct {
 	writable   bool
 	status     string
 	alarm      bool    // status is an error
-	naming     *string // the name typed after n, rn, or p; nil when not asking
+	naming     *string // the name typed after n or rn; nil when not asking
 	renameFrom string  // the skill rn is renaming; empty when creating
-	promoting  bool    // the name typed is a private skill to promote
-	newTier    tier    // the tier n gives the new skill; tab switches it
 	removing   string  // the skill d asked about; empty when not asking
 	leader     string  // r while waiting for the second key of rn or rr
 	promote    string  // the private skill whose promotion diff is shown
+	promoteDir string  // the draft holding that skill
 	diff       []string
 	diffTop    int // the first diff line shown
 	width      int
@@ -64,38 +67,37 @@ type model struct {
 	openVim    func(vim, path string) error
 	// busy paints a frame that names the step running, before it blocks.
 	busy func(text string)
-	// c3po makes every skill write. stageRoot holds the drafts vim edits,
-	// outside the checkout; empty is the system temporary directory.
-	c3po      c3poFunc
+	// store is the c3po functions that make every skill write. stageRoot
+	// holds the drafts vim edits, outside the checkout; empty is the
+	// system temporary directory.
+	store     store
 	stageRoot string
 	// hosts install the skills plugin from main; run runs their commands.
 	hosts []host
 	run   runFunc
 }
 
-// loop paints, reads one key, and handles it until the operator quits.
-func (m *model) loop(term screen) error {
-	m.busy = func(text string) {
-		m.status, m.alarm = text, false
-		m.width, m.height = term.size()
-		row, col := m.blockCursor()
-		term.paint(m.view(), row, col)
+// open shows the list fresh: the public list syncs the working copy, and
+// the private list asks c3po for its names. The private list also opens the
+// public checkout, so a private name cannot take one a public skill holds.
+func (m *model) open() {
+	m.help, m.leader, m.removing, m.promote, m.diff = false, "", "", "", nil
+	m.closePrompt()
+	if m.tier == tierPrivate {
+		m.busy("listing")
+		if st := m.repo.open(context.Background()); st.broken != nil {
+			m.status, m.alarm = st.broken.Error(), true
+			return
+		}
+		m.reload("")
+		if !m.alarm {
+			m.status = ""
+		}
+		return
 	}
 	m.busy("syncing")
 	m.apply(m.repo.open(context.Background()))
-	m.status = ""
-	for {
-		m.width, m.height = term.size()
-		row, col := m.blockCursor()
-		term.paint(m.view(), row, col)
-		key, err := term.readKey()
-		if err != nil {
-			return err
-		}
-		if m.handleKey(key) {
-			return nil
-		}
-	}
+	m.status, m.alarm = "", false
 }
 
 // apply takes the clone's state and lists the skills.
@@ -111,7 +113,13 @@ func (m *model) apply(st state) {
 // reload lists the skills again and keeps the cursor on name when it is
 // listed, or on the row it was on.
 func (m *model) reload(name string) {
-	rows, err := m.repo.skills()
+	var rows []string
+	var err error
+	if m.tier == tierPrivate {
+		rows, err = m.store.privateNames()
+	} else {
+		rows, err = m.repo.skills()
+	}
 	if err != nil {
 		m.status, m.alarm = err.Error(), true
 	}
@@ -181,7 +189,9 @@ func (m *model) listKey(key string) bool {
 	case "d":
 		m.startRemove()
 	case "p":
-		m.startPromote()
+		if m.tier == tierPrivate {
+			m.startPromote()
+		}
 	case "r":
 		m.leader, m.status, m.alarm = "r", "", false
 	}
@@ -189,21 +199,24 @@ func (m *model) listKey(key string) bool {
 	return false
 }
 
-// leaderKey takes the key after r. n renames, r refreshes, and any other
-// key cancels.
+// leaderKey takes the key after r. n renames, r refreshes the public
+// list, and any other key cancels.
 func (m *model) leaderKey(key string) {
 	m.leader = ""
-	switch key {
-	case "n":
+	switch {
+	case key == "n":
 		m.startRename()
-	case "r":
+	case key == "r" && m.tier == tierPublic:
 		m.refresh()
 	}
 }
 
-// canWrite is false, with the reason in the status, when no skill may be saved.
+// canWrite is false, with the reason in the status, when no skill may be
+// saved. A private write needs no working copy.
 func (m *model) canWrite() bool {
 	switch {
+	case m.tier == tierPrivate:
+		return true
 	case m.broken != nil:
 		m.status, m.alarm = m.broken.Error(), true
 	case !m.writable:
@@ -227,7 +240,7 @@ func (m *model) startNew() {
 		return
 	}
 	name := ""
-	m.naming, m.renameFrom, m.newTier, m.status, m.alarm = &name, "", tierPublic, "", false
+	m.naming, m.renameFrom, m.status, m.alarm = &name, "", "", false
 }
 
 // startRename asks for a new name of the selected skill. The field starts
@@ -244,23 +257,13 @@ func (m *model) startRename() {
 	m.renameFrom, m.naming, m.status, m.alarm = name, &typed, "", false
 }
 
-// startPromote asks for the name of the private skill to promote.
-func (m *model) startPromote() {
-	if !m.canWrite() {
-		return
-	}
-	name := ""
-	m.naming, m.renameFrom, m.promoting, m.status, m.alarm = &name, "", true, "", false
-}
-
 // closePrompt closes the name prompt.
 func (m *model) closePrompt() {
-	m.naming, m.renameFrom, m.promoting = nil, "", false
+	m.naming, m.renameFrom = nil, ""
 }
 
-// typeName edits the name after n, rn, or p. Enter checks it, and a
-// rejected name stays in the field with the reason. Tab switches the tier
-// of a new skill. Esc cancels.
+// typeName edits the name after n or rn. Enter checks it, and a rejected
+// name stays in the field with the reason. Esc cancels.
 func (m *model) typeName(key string) {
 	name := *m.naming
 	switch {
@@ -269,8 +272,6 @@ func (m *model) typeName(key string) {
 		m.status, m.alarm = "", false
 	case key == "enter":
 		m.submitName(name)
-	case key == "tab" && m.renameFrom == "" && !m.promoting:
-		m.newTier = m.newTier.other()
 	case key == "backspace":
 		if name != "" {
 			name = name[:len(name)-1]
@@ -284,29 +285,42 @@ func (m *model) typeName(key string) {
 }
 
 func (m *model) submitName(name string) {
-	switch {
-	case m.promoting:
-		m.preview(name)
-	case m.renameFrom != "":
+	if m.renameFrom != "" {
 		m.rename(name)
-	default:
-		m.create(name)
+		return
 	}
+	m.create(name)
 }
 
-// checkName is nil for a name that a skill of tier t may take. A public
-// skill holds its name in both tiers.
-func (m *model) checkName(name string, t tier) error {
+// checkName is nil for a name a new or renamed skill in this list may
+// take. A name lives in one tier: one the other list holds is refused.
+func (m *model) checkName(name string) error {
 	if err := validName(name); err != nil {
 		return err
 	}
-	if _, err := os.Lstat(m.repo.skillDir(name)); err == nil {
-		if t == tierPrivate {
-			return fmt.Errorf("%s is a public skill; a private skill cannot take its name", name)
-		}
+	_, public := os.Lstat(m.repo.skillDir(name))
+	private, err := m.store.privateNames()
+	if err != nil {
+		return fmt.Errorf("the private skills cannot be listed, so %s is not checked: %w", name, err)
+	}
+	switch {
+	case m.tier == tierPublic && public == nil, m.tier == tierPrivate && contains(private, name):
 		return fmt.Errorf("%s already exists", name)
+	case public == nil:
+		return fmt.Errorf("%s is a public skill; a private skill cannot take its name", name)
+	case contains(private, name):
+		return fmt.Errorf("%s is a private skill; a public skill cannot take its name", name)
 	}
 	return nil
+}
+
+func contains(names []string, name string) bool {
+	for _, n := range names {
+		if n == name {
+			return true
+		}
+	}
+	return false
 }
 
 // validName is nil for a name the name rules allow.
@@ -326,8 +340,7 @@ func validName(name string) error {
 // create opens an empty SKILL.md in a draft outside the checkout, and has
 // c3po save whatever vim saved unless the file was left empty.
 func (m *model) create(name string) {
-	t := m.newTier
-	if err := m.checkName(name, t); err != nil {
+	if err := m.checkName(name); err != nil {
 		m.status, m.alarm = err.Error(), true
 		return
 	}
@@ -350,7 +363,7 @@ func (m *model) create(name string) {
 		m.status, m.alarm = name+" was empty; nothing added", false
 		return
 	}
-	m.save(name, t, path, "Add "+name)
+	m.save(name, path, "Add "+name)
 }
 
 // edit opens a draft of the selected skill in vim and has c3po save it
@@ -365,7 +378,7 @@ func (m *model) edit() {
 		m.status, m.alarm = errNoVim.Error(), true
 		return
 	}
-	path, err := stage(m.stageRoot, name, m.repo.skillDir(name))
+	path, err := m.draft(name)
 	if err != nil {
 		m.status, m.alarm = err.Error(), true
 		return
@@ -380,7 +393,27 @@ func (m *model) edit() {
 		m.status, m.alarm = "no change to "+name, false
 		return
 	}
-	m.save(name, tierPublic, path, "Update "+name)
+	m.save(name, path, "Update "+name)
+}
+
+// draft stages the skill name for vim: a copy of the public directory, or
+// the private SKILL.md c3po gets.
+func (m *model) draft(name string) (string, error) {
+	if m.tier == tierPrivate {
+		m.busy("getting " + name)
+		return stagePrivate(m.stageRoot, name, m.store)
+	}
+	return stage(m.stageRoot, name, m.repo.skillDir(name))
+}
+
+// request is a c3po request for name in this list's tier. A public request
+// names the working copy.
+func (m *model) request(name string) c3poskills.Request {
+	r := c3poskills.Request{Tier: string(m.tier), Name: name}
+	if m.tier == tierPublic {
+		r.Repo = m.repo.dir
+	}
+	return r
 }
 
 func (m *model) startRemove() {
@@ -399,7 +432,10 @@ func (m *model) answer(key string) {
 		m.status, m.alarm = "kept "+name, false
 		return
 	}
-	m.write(name, tierPublic, "Remove "+name, removeArgs(name, m.repo.dir))
+	m.write(name, "Remove "+name, func() error {
+		_, err := m.store.remove(m.request(name))
+		return err
+	})
 }
 
 // rename has c3po move the selected skill to name. The same name writes
@@ -411,35 +447,64 @@ func (m *model) rename(name string) {
 		m.status, m.alarm = "no change to "+from, false
 		return
 	}
-	if err := m.checkName(name, tierPublic); err != nil {
+	if err := m.checkName(name); err != nil {
 		m.status, m.alarm = err.Error(), true
 		return
 	}
 	m.closePrompt()
-	message := "Rename " + from + " to " + name
-	m.write(name, tierPublic, message, renameArgs(from, name, m.repo.dir))
+	m.write(name, "Rename "+from+" to "+name, func() error {
+		r := m.request(from)
+		r.To = name
+		_, err := m.store.rename(r)
+		return err
+	})
 }
 
-// save has c3po save the draft at path in tier t. The draft goes once c3po
-// took it. A refused save keeps it and says where it is.
-func (m *model) save(name string, t tier, path, message string) {
+// save has c3po save the draft at path in this list's tier. The draft goes
+// once c3po took it. A refused save keeps it and says where it is.
+func (m *model) save(name, path, message string) {
 	dir := filepath.Dir(path)
-	if !m.write(name, t, message, saveArgs(t, name, dir, m.repo.dir)) {
+	ok := m.write(name, message, func() error {
+		r := m.request(name)
+		r.Path = dir
+		_, err := m.store.save(r)
+		return err
+	})
+	if !ok {
 		m.status += "; draft kept at " + dir
 		return
 	}
 	unstage(path)
 }
 
-// write runs one c3po skill write and reloads onto stay. c3po commits and
-// pushes a public skill; HEAD moving is how the screen knows it committed.
-// Only a pushed public commit is installed for every host, and only then
-// does the status say pushed. write is false when c3po wrote nothing.
-func (m *model) write(stay string, t tier, message string, args []string) bool {
+// write runs one c3po skill write in this list's tier and reloads onto
+// stay. A private write is one SKILL.md in c3po's store: no push and no
+// host refresh. write is false when c3po wrote nothing.
+func (m *model) write(stay, message string, op func() error) bool {
+	if m.tier == tierPublic {
+		return m.publish(stay, message, op)
+	}
+	m.busy("saving " + message)
+	err := op()
+	m.reload(stay)
+	if err != nil {
+		m.status, m.alarm = message+" failed: "+err.Error(), true
+		return false
+	}
+	m.status, m.alarm = "saved "+message+" as a private skill", false
+	return true
+}
+
+// publish runs one public c3po write and reloads onto stay. c3po commits
+// and pushes a public skill; HEAD moving is how the screen knows it
+// committed. Only a pushed commit is installed for every host, and only
+// then does the status say pushed. publish is false when c3po wrote
+// nothing.
+func (m *model) publish(stay, message string, op func() error) bool {
 	ctx := context.Background()
 	before := m.repo.head(ctx)
 	m.busy("saving " + message)
-	_, err := m.c3po(ctx, args...)
+	err := op()
 	m.reload(stay)
 	moved := m.repo.head(ctx) != before
 	switch {
@@ -450,9 +515,6 @@ func (m *model) write(stay string, t tier, message string, args []string) bool {
 	case err != nil:
 		m.status, m.alarm = message+" failed: "+err.Error(), true
 		return false
-	case t == tierPrivate:
-		m.status, m.alarm = "saved "+message+" as a private skill", false
-		return true
 	case !moved:
 		m.status, m.alarm = "nothing to commit for "+stay, false
 		return true
@@ -461,33 +523,79 @@ func (m *model) write(stay string, t tier, message string, args []string) bool {
 	return true
 }
 
-// preview asks c3po for the diff that promoting the private skill name
-// would make. c3po writes nothing for it. The diff stays on screen until
-// the operator answers.
-func (m *model) preview(name string) {
-	if err := validName(name); err != nil {
-		m.status, m.alarm = err.Error(), true
+// startPromote shows the diff that publishing the selected private skill
+// would make. It syncs the working copy first, since a promotion commits
+// and pushes there. c3po writes nothing for the diff. The diff stays on
+// screen until the operator answers.
+func (m *model) startPromote() {
+	name, ok := m.selected()
+	if !ok {
+		return
+	}
+	m.busy("syncing")
+	st := m.repo.open(context.Background())
+	m.note, m.writable, m.broken = st.note, st.writable, st.broken
+	switch {
+	case st.broken != nil:
+		m.status, m.alarm = st.broken.Error(), true
+		return
+	case !st.writable:
+		m.status, m.alarm = "promotion is off: "+st.note, true
 		return
 	}
 	if _, err := os.Lstat(m.repo.skillDir(name)); err == nil {
 		m.status, m.alarm = name+" is already a public skill", true
 		return
 	}
-	m.closePrompt()
-	m.busy("diffing promote " + name)
-	out, err := m.c3po(context.Background(), promoteArgs(name, m.repo.dir, false)...)
+	path, err := m.draft(name)
 	if err != nil {
 		m.status, m.alarm = "promote "+name+" failed: "+err.Error(), true
 		return
 	}
-	m.promote, m.diff, m.diffTop = name, diffLines(out), 0
+	m.busy("diffing promote " + name)
+	var out bytes.Buffer
+	if _, err := m.store.promote(m.promotion(name, path, false), &out); err != nil {
+		unstage(path)
+		m.status, m.alarm = "promote "+name+" failed: "+err.Error(), true
+		return
+	}
+	m.promote, m.promoteDir, m.diff, m.diffTop = name, path, diffLines(out.String()), 0
 	m.status, m.alarm = "", false
+}
+
+// promotion is the c3po promote request for the private skill name, staged
+// at the SKILL.md path. Only apply writes.
+func (m *model) promotion(name, path string, apply bool) c3poskills.Request {
+	return c3poskills.Request{Name: name, Repo: m.repo.dir, Path: filepath.Dir(path), Apply: apply}
+}
+
+// promoteSelected has c3po publish the staged private skill, installs the
+// pushed commit as a public write does, and then removes the private copy,
+// so the name lives in one tier.
+func (m *model) promoteSelected(name, path string) {
+	defer unstage(path)
+	message := "Promote " + name
+	published := m.publish(name, message, func() error {
+		_, err := m.store.promote(m.promotion(name, path, true), &bytes.Buffer{})
+		return err
+	})
+	if !published {
+		return
+	}
+	status, alarm := m.status, m.alarm
+	if _, err := m.store.remove(m.request(name)); err != nil {
+		m.reload("")
+		m.status, m.alarm = status+"; the private copy stays: "+err.Error(), true
+		return
+	}
+	m.reload("")
+	m.status, m.alarm = status, alarm
 }
 
 // diffKey takes a key while the promotion diff is shown. Only y promotes;
 // n, esc, and h decline and write nothing.
 func (m *model) diffKey(key string) {
-	name := m.promote
+	name, path := m.promote, m.promoteDir
 	switch key {
 	case "j", "down":
 		_, end := m.diffWindow()
@@ -499,10 +607,11 @@ func (m *model) diffKey(key string) {
 			m.diffTop--
 		}
 	case "y":
-		m.promote, m.diff = "", nil
-		m.write(name, tierPublic, "Promote "+name, promoteArgs(name, m.repo.dir, true))
+		m.promote, m.promoteDir, m.diff = "", "", nil
+		m.promoteSelected(name, path)
 	case "n", "esc", "h", "ctrl+c":
-		m.promote, m.diff = "", nil
+		m.promote, m.promoteDir, m.diff = "", "", nil
+		unstage(path)
 		m.status, m.alarm = "kept "+name+" private; nothing written", false
 	}
 }
@@ -594,14 +703,14 @@ func cycled(cursor, delta, n int) int {
 
 func (m *model) view() string {
 	if m.help {
-		return helpView()
+		return m.helpView()
 	}
 	if m.promote != "" {
 		return m.diffView()
 	}
 	var b strings.Builder
-	title := paintStyle(styleTitle, "skills")
-	if m.note != "" {
+	title := paintStyle(styleTitle, string(m.tier)+" skills")
+	if m.note != "" && m.tier == tierPublic {
 		title += "  " + paintStyle(styleMuted, truncate(m.note, m.width-8))
 	}
 	fmt.Fprintf(&b, "%s\n\n", title)
@@ -626,10 +735,7 @@ func (m *model) writeRows(b *strings.Builder) {
 		if i == m.clamp() {
 			prefix, style = "> ", styleActive
 		}
-		// Every listed skill is in the public checkout.
-		label := string(tierPublic)
-		b.WriteString(paintStyle(style, truncate(prefix+m.rows[i], m.width-len(label)-2)))
-		b.WriteString("  " + paintStyle(styleMuted, label) + "\n")
+		b.WriteString(paintStyle(style, truncate(prefix+m.rows[i], m.width)) + "\n")
 	}
 }
 
@@ -671,6 +777,8 @@ func (m *model) footer() (string, string) {
 			line += "  " + m.status
 		}
 		return line, ""
+	case m.leader == "r" && m.tier == tierPrivate:
+		return "n rename", styleActive
 	case m.leader == "r":
 		return "n rename, r refresh", styleActive
 	case m.removing != "":
@@ -686,7 +794,7 @@ func (m *model) footer() (string, string) {
 // blockCursor is the steady block at the end of the name being typed.
 // A zero row hides the cursor.
 func (m *model) blockCursor() (row, col int) {
-	if m.naming == nil || m.help {
+	if m.naming == nil || m.help || m.promote != "" {
 		return 0, 0
 	}
 	lines := strings.Split(strings.TrimSuffix(m.view(), "\n"), "\n")
@@ -704,34 +812,36 @@ func (m *model) blockCursor() (row, col int) {
 // namePrefix is the label in front of the name being typed.
 func (m *model) namePrefix() string {
 	switch {
-	case m.promoting:
-		return "promote private skill: "
 	case m.renameFrom != "":
 		return "rename " + m.renameFrom + ": "
-	case m.newTier == tierPrivate:
+	case m.tier == tierPrivate:
 		return "new private skill: "
 	}
 	return "new skill: "
 }
 
-func helpView() string {
+func (m *model) helpView() string {
 	lines := []string{
-		paintStyle(styleTitle, "skills"),
+		paintStyle(styleTitle, string(m.tier)+" skills"),
 		"",
 		"j/k    move",
 		"g/G    first, last",
 		"enter  edit in vim",
 		"l      edit in vim",
 		"n      new skill",
-		"tab    public or private, while naming a new skill",
 		"rn     rename skill",
 		"d      remove skill",
-		"p      promote a private skill, after its diff",
-		"rr     fetch and fast-forward",
-		"?      shortcuts",
-		"h      back",
-		"q      quit",
 	}
+	if m.tier == tierPrivate {
+		lines = append(lines, "p      promote to public, after its diff")
+	} else {
+		lines = append(lines, "rr     fetch and fast-forward")
+	}
+	lines = append(lines,
+		"?      shortcuts",
+		"h      back to public and private",
+		"q      quit",
+	)
 	return strings.Join(lines, "\n") + "\n"
 }
 

@@ -15,14 +15,16 @@ import (
 )
 
 // fixture is a bare remote that stands in for GitHub, a working copy path
-// that does not exist yet, and a fake c3po on PATH that writes to them.
+// that does not exist yet, and the c3po functions the screen calls, which
+// write to them; see store.
 type fixture struct {
 	t        *testing.T
 	remote   string
 	dir      string
 	stage    string     // where the screen puts the drafts vim edits
-	log      string     // the fake c3po's call log
-	private  string     // the fake c3po's private skills
+	private  string     // the fake private store, one directory per skill
+	writes   []string   // the c3po writes the screen asked for
+	reads    []string   // the c3po lists and gets the screen asked for
 	gitCalls []string   // the git subcommands r2d2 itself ran
 	hosts    *fakeHosts // the hosts of the last model
 }
@@ -31,11 +33,11 @@ func newFixture(t *testing.T, skills ...string) *fixture {
 	t.Helper()
 	root := t.TempDir()
 	f := &fixture{t: t, remote: filepath.Join(root, "remote.git"), dir: filepath.Join(root, "share", "skills"),
-		stage: filepath.Join(root, "drafts")}
+		stage: filepath.Join(root, "drafts"), private: filepath.Join(root, "private")}
 	if err := os.Mkdir(f.stage, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	f.log, f.private = installFakeC3PO(t)
+	t.Setenv("C3PO_ACTOR", "")
 	f.git(root, "init", "--quiet", "--bare", "--initial-branch=main", f.remote)
 	seed := filepath.Join(root, "seed")
 	f.git(root, "clone", "--quiet", f.remote, seed)
@@ -79,21 +81,27 @@ func (f *fixture) repo() *repo {
 	return &repo{dir: f.dir, remote: f.remote, git: f.screenGit}
 }
 
-// model opens the working copy as the screen does. vim appends text to the
-// file it opens, unless text is empty. c3po is the fake on PATH, and the
-// hosts are fakes in f.hosts.
+// model opens the public list over the working copy as the screen does.
 func (f *fixture) model(text string) *model {
+	return f.list(tierPublic, text)
+}
+
+// list opens the list of tier t as the menu does. vim appends text to the
+// file it opens, unless text is empty. c3po is f.store, and the hosts are
+// fakes in f.hosts.
+func (f *fixture) list(t tier, text string) *model {
 	m := &model{
+		tier:      t,
 		repo:      f.repo(),
 		lookVim:   func() (string, error) { return "vim", nil },
 		openVim:   func(_, path string) error { return appendText(path, text) },
 		busy:      func(string) {},
-		c3po:      runC3PO,
+		store:     f.store(),
 		stageRoot: f.stage,
 	}
 	f.hosts = newFakeHosts(f.t, m, f.dir)
 	m.hosts, m.run = f.hosts.hosts(), f.hosts.run
-	m.apply(m.repo.open(context.Background()))
+	m.open()
 	return m
 }
 
@@ -312,8 +320,8 @@ func TestCreateEmptiedFileAddsNothing(t *testing.T) {
 	if _, err := os.Stat(m.repo.skillDir("deploy")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("directory left: %v", err)
 	}
-	if len(f.subjects()) != 1 || len(m.rows) != 0 || len(f.calls()) != 0 || len(f.drafts()) != 0 {
-		t.Fatalf("committed or listed: %v %v %v %v", f.subjects(), m.rows, f.calls(), f.drafts())
+	if len(f.subjects()) != 1 || len(m.rows) != 0 || len(f.writes) != 0 || len(f.drafts()) != 0 {
+		t.Fatalf("committed or listed: %v %v %v %v", f.subjects(), m.rows, f.writes, f.drafts())
 	}
 }
 
@@ -575,7 +583,7 @@ func TestHelpAndPipe(t *testing.T) {
 	if code := run(nil, &out, &errOut, false); code != 0 || out.String() != Help {
 		t.Fatalf("pipe: %d", code)
 	}
-	for _, word := range []string{"r2d2 skills", "~/.local/share/r2d2/skills", "vim", "main"} {
+	for _, word := range []string{"r2d2 skills", "~/.local/share/r2d2/skills", "vim", "main", "Public", "Private", "s3://skills/private/<name>/SKILL.md"} {
 		if !strings.Contains(Help, word) {
 			t.Fatalf("help does not name %q", word)
 		}

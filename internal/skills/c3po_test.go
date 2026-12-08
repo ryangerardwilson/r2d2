@@ -3,7 +3,6 @@ package skills
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -12,46 +11,15 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	c3poskills "github.com/ryangerardwilson/c3po/skills"
+	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 )
 
 const (
-	// fakeLogEnv names the file each fake c3po call appends a line to.
-	fakeLogEnv = "R2D2_FAKE_C3PO_LOG"
-	// fakePrivateEnv names the directory the fake keeps private skills in.
-	fakePrivateEnv = "R2D2_FAKE_C3PO_PRIVATE"
-	ownerName      = "Ryan Gerard Wilson"
-	ownerMail      = "98247320+ryangerardwilson@users.noreply.github.com"
+	ownerName = "Ryan Gerard Wilson"
+	ownerMail = "98247320+ryangerardwilson@users.noreply.github.com"
 )
-
-// TestMain runs the fake c3po when this test binary is started as c3po.
-func TestMain(m *testing.M) {
-	if filepath.Base(os.Args[0]) == "c3po" {
-		os.Exit(fakeC3PO(os.Args[1:]))
-	}
-	os.Exit(m.Run())
-}
-
-// installFakeC3PO puts this test binary on PATH as c3po and returns the
-// call log and the private skill directory it uses. The operator is not
-// an agent unless a test says so.
-func installFakeC3PO(t *testing.T) (string, string) {
-	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	if err := os.Symlink(self, filepath.Join(bin, "c3po")); err != nil {
-		t.Fatal(err)
-	}
-	root := t.TempDir()
-	log, private := filepath.Join(root, "calls"), filepath.Join(root, "private")
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv(fakeLogEnv, log)
-	t.Setenv(fakePrivateEnv, private)
-	t.Setenv("C3PO_ACTOR", "")
-	return log, private
-}
 
 // ownerGit runs git as the owner, the way c3po commits a public skill.
 func ownerGit(ctx context.Context, dir string, args ...string) (string, error) {
@@ -68,138 +36,149 @@ func ownerGit(ctx context.Context, dir string, args ...string) (string, error) {
 	return text, nil
 }
 
-// fakeArgs are the flags of a c3po skills command.
-type fakeArgs struct {
-	tier, name, path, repo, from, to string
-	apply                            bool
+// store is the c3po functions the screen calls, recorded. A public call
+// runs the real c3po function on the fixture's clone, which commits as the
+// owner and pushes to the fixture's bare remote. A private call is served
+// from f.private, one directory per skill holding its one SKILL.md, and
+// refuses an agent and a second file as c3po does.
+func (f *fixture) store() store {
+	return store{
+		save: func(r c3poskills.Request) (c3poskills.Result, error) {
+			f.record("save", r)
+			if r.Tier == string(tierPrivate) {
+				return c3poskills.Result{}, f.privateSave(r)
+			}
+			return c3poskills.Save(r)
+		},
+		remove: func(r c3poskills.Request) (c3poskills.Result, error) {
+			f.record("remove", r)
+			if r.Tier == string(tierPrivate) {
+				return c3poskills.Result{}, f.privateRemove(r.Name)
+			}
+			return c3poskills.Remove(r)
+		},
+		rename: func(r c3poskills.Request) (c3poskills.Result, error) {
+			f.record("rename", r)
+			if r.Tier == string(tierPrivate) {
+				return c3poskills.Result{}, f.privateRename(r.Name, r.To)
+			}
+			return c3poskills.Rename(r)
+		},
+		get: func(r c3poskills.Request) (c3poskills.Result, error) {
+			f.reads = append(f.reads, "get "+r.Name)
+			if err := f.privateCheck(); err != nil {
+				return c3poskills.Result{}, err
+			}
+			body, err := os.ReadFile(filepath.Join(f.private, r.Name, "SKILL.md"))
+			if err != nil {
+				return c3poskills.Result{}, errors.New("there is no private skill " + r.Name)
+			}
+			return c3poskills.Result{}, os.WriteFile(r.Path, body, 0o644)
+		},
+		list: func(r c3poskills.Request) ([]string, error) {
+			f.reads = append(f.reads, "list")
+			if err := f.privateCheck(); err != nil {
+				return nil, err
+			}
+			return f.privateNames(), nil
+		},
+		promote: func(r c3poskills.Request, diff io.Writer) (c3poskills.Result, error) {
+			f.record("promote", r)
+			return c3poskills.Promote(r, diff)
+		},
+	}
 }
 
-// fakeC3PO stands in for c3po skills. It refuses an agent and the private
-// tier with exit 2 and writes nothing, and otherwise commits only the
-// skill's paths as the owner and pushes main.
-func fakeC3PO(args []string) int {
-	actor := os.Getenv("C3PO_ACTOR")
-	if file, err := os.OpenFile(os.Getenv(fakeLogEnv), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
-		fmt.Fprintf(file, "%s actor=%s\n", strings.Join(args, " "), actor)
-		file.Close()
+// record logs one c3po write the screen asked for, with its flags.
+func (f *fixture) record(command string, r c3poskills.Request) {
+	line := "skills " + command
+	if r.Tier != "" {
+		line += " --tier " + r.Tier
 	}
-	if len(args) < 2 || args[0] != "skills" {
-		fmt.Fprintln(os.Stderr, "c3po: unknown command")
-		return 2
+	if command == "rename" {
+		line += " --from " + r.Name + " --to " + r.To
+	} else {
+		line += " --name " + r.Name
 	}
-	var a fakeArgs
-	flags := flag.NewFlagSet("c3po skills", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	for name, into := range map[string]*string{"tier": &a.tier, "name": &a.name, "path": &a.path, "repo": &a.repo, "from": &a.from, "to": &a.to} {
-		flags.StringVar(into, name, "", "")
+	if r.Path != "" {
+		line += " --path " + r.Path
 	}
-	flags.BoolVar(&a.apply, "apply", false, "")
-	if err := flags.Parse(args[2:]); err != nil {
-		fmt.Fprintln(os.Stderr, "c3po skills: "+err.Error())
-		return 2
+	if r.Repo != "" {
+		line += " --repo " + r.Repo
 	}
-	switch {
-	case actor == "agent":
-		fmt.Fprintln(os.Stderr, "c3po skills: an agent may not write a skill; nothing was written")
-		return 2
-	case a.tier == string(tierPrivate):
-		fmt.Fprintln(os.Stderr, "c3po skills: the private skill store is not chosen; nothing was written")
-		return 2
+	if r.Apply {
+		line += " --apply"
 	}
-	if err := fakeSkillCommand(args[1], a); err != nil {
-		fmt.Fprintln(os.Stderr, "c3po skills: "+err.Error())
-		return 1
-	}
-	return 0
+	f.writes = append(f.writes, line+" actor="+os.Getenv("C3PO_ACTOR"))
 }
 
-func fakeSkillCommand(command string, a fakeArgs) error {
-	rel := func(name string) string { return skillRoot + "/" + name }
-	dir := func(name string) string { return filepath.Join(a.repo, skillRoot, name) }
-	switch command {
-	case "save":
-		message := "Add " + a.name
-		if _, err := os.Stat(dir(a.name)); err == nil {
-			message = "Update " + a.name
-		}
-		if err := copyTree(a.path, dir(a.name)); err != nil {
-			return err
-		}
-		return fakePublish(a.repo, message, rel(a.name))
-	case "remove":
-		if err := os.RemoveAll(dir(a.name)); err != nil {
-			return err
-		}
-		return fakePublish(a.repo, "Remove "+a.name, rel(a.name))
-	case "rename":
-		if err := os.Rename(dir(a.from), dir(a.to)); err != nil {
-			return err
-		}
-		return fakePublish(a.repo, "Rename "+a.from+" to "+a.to, rel(a.from), rel(a.to))
-	case "promote":
-		return fakePromote(a, dir(a.name), rel(a.name))
-	}
-	return errors.New("unknown command " + command)
-}
-
-// fakePromote prints the diff of a private skill becoming public, and only
-// with --apply writes it to the checkout and takes it out of the private store.
-func fakePromote(a fakeArgs, dir, rel string) error {
-	private := filepath.Join(os.Getenv(fakePrivateEnv), a.name)
-	body, err := os.ReadFile(filepath.Join(private, "SKILL.md"))
-	if err != nil {
-		return errors.New("no private skill named " + a.name)
-	}
-	if !a.apply {
-		fmt.Printf("--- /dev/null\n+++ b/%s/SKILL.md\n", rel)
-		for _, line := range strings.Split(strings.TrimSuffix(string(body), "\n"), "\n") {
-			fmt.Println("+" + line)
-		}
-		return nil
-	}
-	if err := copyTree(private, dir); err != nil {
-		return err
-	}
-	if err := fakePublish(a.repo, "Promote "+a.name, rel); err != nil {
-		return err
-	}
-	return os.RemoveAll(private)
-}
-
-// fakePublish commits only paths and pushes main without force. With
-// nothing staged it commits and pushes nothing.
-func fakePublish(checkout, message string, paths ...string) error {
-	ctx := context.Background()
-	if _, err := ownerGit(ctx, checkout, append([]string{"add", "--all", "--"}, paths...)...); err != nil {
-		return err
-	}
-	status, err := ownerGit(ctx, checkout, append([]string{"status", "--porcelain", "--"}, paths...)...)
-	if err != nil {
-		return err
-	}
-	if status == "" {
-		fmt.Println("nothing to commit")
-		return nil
-	}
-	if _, err := ownerGit(ctx, checkout, append([]string{"commit", "--quiet", "-m", message, "--"}, paths...)...); err != nil {
-		return err
-	}
-	if _, err := ownerGit(ctx, checkout, "push", "--quiet", "origin", "refs/heads/main:refs/heads/main"); err != nil {
-		return fmt.Errorf("push failed: %w", err)
+func (f *fixture) privateCheck() error {
+	if os.Getenv("C3PO_ACTOR") == "agent" {
+		return c3poskills.ErrAgent
 	}
 	return nil
 }
 
-// calls are the fake c3po calls so far, one line each.
-func (f *fixture) calls() []string {
-	body, err := os.ReadFile(f.log)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+func (f *fixture) privateSave(r c3poskills.Request) error {
+	if err := f.privateCheck(); err != nil {
+		return err
 	}
+	entries, err := os.ReadDir(r.Path)
 	if err != nil {
-		f.t.Fatal(err)
+		return err
 	}
-	return strings.Split(strings.TrimSuffix(string(body), "\n"), "\n")
+	if len(entries) != 1 || entries[0].Name() != "SKILL.md" {
+		return fmt.Errorf("a private skill is one file, SKILL.md; %s holds %d entries", r.Path, len(entries))
+	}
+	body, err := os.ReadFile(filepath.Join(r.Path, "SKILL.md"))
+	if err != nil {
+		return err
+	}
+	writeFile(f.t, filepath.Join(f.private, r.Name, "SKILL.md"), string(body))
+	return nil
+}
+
+func (f *fixture) privateRemove(name string) error {
+	if err := f.privateCheck(); err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(f.private, name)); err != nil {
+		return errors.New("there is no private skill " + name)
+	}
+	return os.RemoveAll(filepath.Join(f.private, name))
+}
+
+func (f *fixture) privateRename(from, to string) error {
+	if err := f.privateCheck(); err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(f.private, to)); err == nil {
+		return errors.New(to + " already exists")
+	}
+	return os.Rename(filepath.Join(f.private, from), filepath.Join(f.private, to))
+}
+
+func (f *fixture) privateNames() []string {
+	entries, _ := os.ReadDir(f.private)
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+// privateSkill puts a skill in the fake private store.
+func (f *fixture) privateSkill(name, body string) {
+	f.t.Helper()
+	writeFile(f.t, filepath.Join(f.private, name, "SKILL.md"), body)
+}
+
+func (f *fixture) privateBody(name string) string {
+	body, err := os.ReadFile(filepath.Join(f.private, name, "SKILL.md"))
+	if err != nil {
+		return ""
+	}
+	return string(body)
 }
 
 // drafts are the draft directories left under the stage root.
@@ -249,20 +228,19 @@ func TestWritesGoThroughC3PO(t *testing.T) {
 	if m.alarm {
 		t.Fatalf("status %q", m.status)
 	}
-	calls := f.calls()
-	if len(calls) != 4 {
-		t.Fatalf("calls = %q", calls)
+	if len(f.writes) != 4 {
+		t.Fatalf("writes = %q", f.writes)
 	}
-	add := f.draftPath(calls[0], "deploy")
-	update := f.draftPath(calls[1], "deploy")
+	add := f.draftPath(f.writes[0], "deploy")
+	update := f.draftPath(f.writes[1], "deploy")
 	want := []string{
 		"skills save --tier public --name deploy --path " + add + " --repo " + f.dir + " actor=",
 		"skills save --tier public --name deploy --path " + update + " --repo " + f.dir + " actor=",
 		"skills rename --tier public --from alpha --to beta --repo " + f.dir + " actor=",
 		"skills remove --tier public --name deploy --repo " + f.dir + " actor=",
 	}
-	if !reflect.DeepEqual(calls, want) {
-		t.Fatalf("calls =\n%s\nwant\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
+	if !reflect.DeepEqual(f.writes, want) {
+		t.Fatalf("writes =\n%s\nwant\n%s", strings.Join(f.writes, "\n"), strings.Join(want, "\n"))
 	}
 	if got := strings.Join(f.subjects()[:4], ","); got != "Remove deploy,Rename alpha to beta,Update deploy,Add deploy" {
 		t.Fatalf("remote = %q", got)
@@ -281,107 +259,219 @@ func TestWritesGoThroughC3PO(t *testing.T) {
 	}
 }
 
-func TestTierIsShownAndSet(t *testing.T) {
+// r2d2 skills opens on Public and Private. j and k move, enter and l open
+// a list, h in a list comes back, h on the menu leaves, and q quits r2d2
+// from either.
+func TestTheMenuOpensPublicAndPrivate(t *testing.T) {
 	f := newFixture(t, "alpha")
+	f.privateSkill("notes", "n\n")
+	u := newMenu(f.model(""), f.list(tierPrivate, ""))
+	view := u.view()
+	if !strings.Contains(view, "> Public") || !strings.Contains(view, "  Private") {
+		t.Fatalf("menu = %q", view)
+	}
+	if strings.Contains(view, "enter") {
+		t.Fatal("shortcuts before ?")
+	}
+	u.handleKey("?")
+	if !strings.Contains(u.view(), "enter  open") {
+		t.Fatalf("? = %q", u.view())
+	}
+	u.handleKey("?")
+	u.handleKey("enter")
+	if u.open == nil || u.open.tier != tierPublic || !strings.Contains(u.view(), "public skills") || !strings.Contains(u.view(), "alpha") {
+		t.Fatalf("enter on Public = %q", u.view())
+	}
+	if u.handleKey("h") || u.open != nil {
+		t.Fatal("h in Public did not come back to the menu")
+	}
+	u.handleKey("j")
+	u.handleKey("l")
+	if u.open == nil || u.open.tier != tierPrivate || !strings.Contains(u.view(), "private skills") || !strings.Contains(u.view(), "notes") {
+		t.Fatalf("l on Private = %q", u.view())
+	}
+	if !u.handleKey("q") || u.exit != quitcode.App {
+		t.Fatal("q in Private did not quit")
+	}
+	u = newMenu(f.model(""), f.list(tierPrivate, ""))
+	u.handleKey("k")
+	if u.cursor != 1 {
+		t.Fatalf("k from Public = %d", u.cursor)
+	}
+	if !u.handleKey("h") || u.exit != 0 {
+		t.Fatal("h on the menu did not go back")
+	}
+	u = newMenu(f.model(""), f.list(tierPrivate, ""))
+	if !u.handleKey("q") || u.exit != quitcode.App {
+		t.Fatal("q on the menu did not quit")
+	}
+}
+
+// Public lists and writes only public skills: n has no private tier, p
+// does nothing, and the rows carry no tier.
+func TestPublicOffersNoPrivateTier(t *testing.T) {
+	f := newFixture(t, "alpha")
+	f.privateSkill("notes", "n\n")
 	m := f.model("")
-	if !strings.Contains(m.view(), "alpha"+styleReset+"  "+styleMuted+"public") {
-		t.Fatalf("the row does not show its tier: %q", m.view())
+	if strings.Contains(m.view(), "notes") || strings.Contains(m.view(), "private") {
+		t.Fatalf("public view = %q", m.view())
 	}
-	press(m, "n")
-	if m.newTier != tierPublic || m.namePrefix() != "new skill: " {
-		t.Fatalf("n starts %q %q", m.newTier, m.namePrefix())
-	}
-	press(m, "tab")
-	typeKeys(m, "ab")
-	_, col := m.blockCursor()
-	if m.newTier != tierPrivate || col != len("new private skill: ab")+1 {
-		t.Fatalf("tab: tier %q col %d", m.newTier, col)
-	}
-	press(m, "tab")
-	if m.newTier != tierPublic || m.namePrefix() != "new skill: " || *m.naming != "ab" {
-		t.Fatalf("a second tab: %q %q", m.newTier, m.namePrefix())
-	}
-	press(m, "esc", "r", "n", "tab")
-	if *m.naming != "alpha" || m.namePrefix() != "rename alpha: " {
-		t.Fatalf("tab in rename: %q %q", *m.naming, m.namePrefix())
-	}
-	if decodeKey([]byte{'\t'}) != "tab" {
-		t.Fatal("the terminal does not read tab")
-	}
-}
-
-func TestPrivateSaveWritesNothing(t *testing.T) {
-	f := newFixture(t, "alpha")
-	m := f.model("Our client runbook.\n")
-	head := f.git(f.dir, "rev-parse", "HEAD")
 	press(m, "n", "tab")
-	typeKeys(m, "notes")
-	press(m, "enter")
-	calls := f.calls()
-	if len(calls) != 1 || !strings.HasPrefix(calls[0], "skills save --tier private --name notes --path ") {
-		t.Fatalf("calls = %q", calls)
-	}
-	draft := f.draftPath(calls[0], "notes")
-	if !m.alarm || !strings.Contains(m.status, "the private skill store is not chosen") || !strings.HasSuffix(m.status, "draft kept at "+draft) {
-		t.Fatalf("status = %q", m.status)
-	}
-	if body, err := os.ReadFile(filepath.Join(draft, "SKILL.md")); err != nil || string(body) != "Our client runbook.\n" {
-		t.Fatalf("draft %q %v", body, err)
-	}
-	if _, err := os.Lstat(m.repo.skillDir("notes")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("notes reached the working copy: %v", err)
-	}
-	if status := f.git(f.dir, "status", "--porcelain", "--untracked-files=all"); status != "" {
-		t.Fatalf("working copy changed: %q", status)
-	}
-	if f.git(f.dir, "rev-parse", "HEAD") != head || len(f.subjects()) != 1 {
-		t.Fatalf("a commit or push was made: %v", f.subjects())
-	}
-	if len(f.hosts.calls) != 0 || strings.Join(m.rows, ",") != "alpha" {
-		t.Fatalf("hosts %v rows %v", f.hosts.calls, m.rows)
-	}
-}
-
-func TestPrivateNameCannotShadowPublic(t *testing.T) {
-	f := newFixture(t, "alpha")
-	m := f.model("x")
-	opened := false
-	m.openVim = func(string, string) error { opened = true; return nil }
-	press(m, "n", "tab")
-	typeKeys(m, "alpha")
-	press(m, "enter")
-	if m.naming == nil || !m.alarm || m.status != "alpha is a public skill; a private skill cannot take its name" {
-		t.Fatalf("naming %v status %q", m.naming, m.status)
+	if m.namePrefix() != "new skill: " || *m.naming != "" {
+		t.Fatalf("tab in n: %q %q", m.namePrefix(), *m.naming)
 	}
 	press(m, "esc", "p")
-	typeKeys(m, "alpha")
-	press(m, "enter")
-	if m.naming == nil || m.status != "alpha is already a public skill" {
-		t.Fatalf("promote alpha: %q", m.status)
+	if m.naming != nil || m.promote != "" || len(f.writes) != 0 {
+		t.Fatalf("p in Public: naming %v promote %q writes %v", m.naming, m.promote, f.writes)
 	}
-	if opened || len(f.calls()) != 0 || len(f.drafts()) != 0 {
-		t.Fatalf("vim %v calls %v drafts %v", opened, f.calls(), f.drafts())
+	press(m, "?")
+	if strings.Contains(m.view(), "promote") || strings.Contains(m.view(), "tab") {
+		t.Fatalf("public shortcuts = %q", m.view())
 	}
 }
 
-// privateSkill puts a skill in the fake c3po's private store.
-func (f *fixture) privateSkill(name, body string) {
-	f.t.Helper()
-	writeFile(f.t, filepath.Join(f.private, name, "SKILL.md"), body)
-}
-
-func TestPromoteShowsTheDiffFirst(t *testing.T) {
+// Private creates, edits, renames, and deletes one SKILL.md through c3po,
+// and the list reloads after each. Nothing is committed, pushed, or
+// installed.
+func TestPrivateWritesGoThroughC3PO(t *testing.T) {
 	f := newFixture(t, "alpha")
-	m := f.model("")
-	f.privateSkill("notes", "Keep notes.\n")
-	press(m, "p")
-	if m.namePrefix() != "promote private skill: " {
+	m := f.list(tierPrivate, "Our client runbook.\n")
+	head := f.git(f.dir, "rev-parse", "HEAD")
+	if len(m.rows) != 0 || !strings.Contains(m.view(), "no skills") {
+		t.Fatalf("rows %v", m.rows)
+	}
+	press(m, "n")
+	if m.namePrefix() != "new private skill: " {
 		t.Fatalf("prompt %q", m.namePrefix())
 	}
 	typeKeys(m, "notes")
 	press(m, "enter")
-	if got := f.calls(); len(got) != 1 || got[0] != "skills promote --name notes --repo "+f.dir+" actor=" {
-		t.Fatalf("calls = %q", got)
+	if m.alarm || strings.Join(m.rows, ",") != "notes" || f.privateBody("notes") != "Our client runbook.\n" {
+		t.Fatalf("status %q rows %v body %q", m.status, m.rows, f.privateBody("notes"))
+	}
+	press(m, "enter")
+	if f.privateBody("notes") != "Our client runbook.\nOur client runbook.\n" {
+		t.Fatalf("edit saved %q", f.privateBody("notes"))
+	}
+	press(m, "r", "n")
+	for range "notes" {
+		press(m, "backspace")
+	}
+	typeKeys(m, "runbook")
+	press(m, "enter")
+	if m.alarm || strings.Join(m.rows, ",") != "runbook" {
+		t.Fatalf("rename: status %q rows %v", m.status, m.rows)
+	}
+	press(m, "d", "n")
+	if f.privateBody("runbook") == "" {
+		t.Fatal("d n removed the skill")
+	}
+	press(m, "d", "y")
+	if m.alarm || len(m.rows) != 0 || len(f.privateNames()) != 0 {
+		t.Fatalf("remove: status %q rows %v", m.status, m.rows)
+	}
+	if len(f.writes) != 4 {
+		t.Fatalf("writes = %q", f.writes)
+	}
+	add := f.draftPath(f.writes[0], "notes")
+	update := f.draftPath(f.writes[1], "notes")
+	want := []string{
+		"skills save --tier private --name notes --path " + add + " actor=",
+		"skills save --tier private --name notes --path " + update + " actor=",
+		"skills rename --tier private --from notes --to runbook actor=",
+		"skills remove --tier private --name runbook actor=",
+	}
+	if !reflect.DeepEqual(f.writes, want) {
+		t.Fatalf("writes =\n%s\nwant\n%s", strings.Join(f.writes, "\n"), strings.Join(want, "\n"))
+	}
+	if f.git(f.dir, "rev-parse", "HEAD") != head || len(f.subjects()) != 1 || len(f.hosts.calls) != 0 {
+		t.Fatalf("a commit, push, or install was made: %v %v", f.subjects(), f.hosts.calls)
+	}
+	if status := f.git(f.dir, "status", "--porcelain", "--untracked-files=all"); status != "" {
+		t.Fatalf("working copy changed: %q", status)
+	}
+	if drafts := f.drafts(); len(drafts) != 0 {
+		t.Fatalf("drafts left: %v", drafts)
+	}
+}
+
+// A refused private save keeps the draft and says where it is.
+func TestARefusedPrivateSaveKeepsTheDraft(t *testing.T) {
+	f := newFixture(t)
+	m := f.list(tierPrivate, "x\n")
+	m.openVim = func(_, path string) error {
+		writeFile(t, filepath.Join(filepath.Dir(path), "extra.md"), "e\n")
+		return appendText(path, "x\n")
+	}
+	press(m, "n")
+	typeKeys(m, "notes")
+	press(m, "enter")
+	draft := f.draftPath(f.writes[0], "notes")
+	if !m.alarm || !strings.Contains(m.status, "a private skill is one file") || !strings.HasSuffix(m.status, "draft kept at "+draft) {
+		t.Fatalf("status = %q", m.status)
+	}
+	if len(f.privateNames()) != 0 {
+		t.Fatalf("store %v", f.privateNames())
+	}
+}
+
+// A name lives in one tier: neither list creates or renames onto a name
+// the other holds.
+func TestANameLivesInOneTier(t *testing.T) {
+	f := newFixture(t, "alpha")
+	f.privateSkill("notes", "n\n")
+	opened := false
+	open := func(string, string) error { opened = true; return nil }
+	private := f.list(tierPrivate, "x")
+	private.openVim = open
+	press(private, "n")
+	typeKeys(private, "alpha")
+	press(private, "enter")
+	if private.naming == nil || !private.alarm || private.status != "alpha is a public skill; a private skill cannot take its name" {
+		t.Fatalf("private n alpha: %q", private.status)
+	}
+	press(private, "esc", "r", "n")
+	for range "notes" {
+		press(private, "backspace")
+	}
+	typeKeys(private, "alpha")
+	press(private, "enter")
+	if private.naming == nil || private.status != "alpha is a public skill; a private skill cannot take its name" {
+		t.Fatalf("private rn alpha: %q", private.status)
+	}
+	public := f.model("x")
+	public.openVim = open
+	press(public, "n")
+	typeKeys(public, "notes")
+	press(public, "enter")
+	if public.naming == nil || !public.alarm || public.status != "notes is a private skill; a public skill cannot take its name" {
+		t.Fatalf("public n notes: %q", public.status)
+	}
+	press(public, "esc", "r", "n")
+	for range "alpha" {
+		press(public, "backspace")
+	}
+	typeKeys(public, "notes")
+	press(public, "enter")
+	if public.naming == nil || public.status != "notes is a private skill; a public skill cannot take its name" {
+		t.Fatalf("public rn notes: %q", public.status)
+	}
+	if opened || len(f.writes) != 0 || len(f.drafts()) != 0 {
+		t.Fatalf("vim %v writes %v drafts %v", opened, f.writes, f.drafts())
+	}
+}
+
+// p on the private list shows the diff c3po prints and writes nothing
+// until y. y publishes, installs the pushed commit, and removes the
+// private copy.
+func TestPromoteShowsTheDiffFirst(t *testing.T) {
+	f := newFixture(t, "alpha")
+	f.privateSkill("notes", "Keep notes.\n")
+	m := f.list(tierPrivate, "")
+	press(m, "p")
+	if len(f.writes) != 1 || !strings.HasPrefix(f.writes[0], "skills promote --name notes --path ") ||
+		!strings.HasSuffix(f.writes[0], " --repo "+f.dir+" actor=") {
+		t.Fatalf("writes = %q", f.writes)
 	}
 	view := m.view()
 	for _, want := range []string{"promote notes", "+Keep notes.", "promote notes to public? y/n"} {
@@ -396,26 +486,31 @@ func TestPromoteShowsTheDiffFirst(t *testing.T) {
 		t.Fatal("notes reached the working copy before y")
 	}
 	press(m, "y")
-	if got := f.calls(); len(got) != 2 || got[1] != "skills promote --name notes --repo "+f.dir+" --apply actor=" {
-		t.Fatalf("calls = %q", got)
+	if len(f.writes) != 3 || !strings.HasSuffix(f.writes[1], " --repo "+f.dir+" --apply actor=") ||
+		f.writes[2] != "skills remove --tier private --name notes actor=" {
+		t.Fatalf("writes = %q", f.writes)
 	}
 	if f.subjects()[0] != "Promote notes" || m.promote != "" {
 		t.Fatalf("remote %v promote %q", f.subjects(), m.promote)
 	}
-	if m.alarm || !strings.HasPrefix(m.status, "pushed Promote notes") || strings.Join(m.rows, ",") != "alpha,notes" {
-		t.Fatalf("status %q rows %v", m.status, m.rows)
+	if m.alarm || !strings.HasPrefix(m.status, "pushed Promote notes") || len(m.rows) != 0 || len(f.privateNames()) != 0 {
+		t.Fatalf("status %q rows %v store %v", m.status, m.rows, f.privateNames())
+	}
+	if body, _ := os.ReadFile(m.repo.skillFile("notes")); string(body) != "Keep notes.\n" {
+		t.Fatalf("public notes = %q", body)
+	}
+	if drafts := f.drafts(); len(drafts) != 0 {
+		t.Fatalf("drafts left: %v", drafts)
 	}
 }
 
 func TestDecliningPromotionWritesNothing(t *testing.T) {
 	f := newFixture(t, "alpha")
-	m := f.model("")
 	f.privateSkill("notes", strings.Repeat("line\n", 40))
+	m := f.list(tierPrivate, "")
 	m.height = 10
 	press(m, "p")
-	typeKeys(m, "notes")
-	press(m, "enter")
-	if !strings.Contains(m.view(), "j/k scroll, 1-6 of 42") {
+	if !strings.Contains(m.view(), "j/k scroll, 1-6 of ") {
 		t.Fatalf("view = %q", m.view())
 	}
 	press(m, "j", "j", "k")
@@ -426,20 +521,14 @@ func TestDecliningPromotionWritesNothing(t *testing.T) {
 	if m.promote != "" || m.status != "kept notes private; nothing written" {
 		t.Fatalf("promote %q status %q", m.promote, m.status)
 	}
-	if got := f.calls(); len(got) != 1 || strings.Contains(got[0], "--apply") {
-		t.Fatalf("calls = %q", got)
+	if len(f.writes) != 1 || strings.Contains(f.writes[0], "--apply") {
+		t.Fatalf("writes = %q", f.writes)
 	}
-	if len(f.subjects()) != 1 || len(f.hosts.calls) != 0 {
-		t.Fatalf("a commit or push was made: %v", f.subjects())
+	if len(f.subjects()) != 1 || len(f.hosts.calls) != 0 || len(f.drafts()) != 0 {
+		t.Fatalf("a commit, push, or draft was left: %v %v", f.subjects(), f.drafts())
 	}
-	if _, err := os.Stat(filepath.Join(f.private, "notes", "SKILL.md")); err != nil {
-		t.Fatalf("notes left the private tier: %v", err)
-	}
-	press(m, "p")
-	typeKeys(m, "nope")
-	press(m, "enter")
-	if !m.alarm || m.status != "promote nope failed: c3po skills: no private skill named nope" || m.promote != "" {
-		t.Fatalf("missing private skill: %q", m.status)
+	if f.privateBody("notes") == "" {
+		t.Fatal("notes left the private tier")
 	}
 }
 
@@ -452,24 +541,28 @@ func TestAgentCallerIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("C3PO_ACTOR", "agent")
-	addSkill(m, "deploy")
 	press(m, "g", "enter")
 	press(m, "d", "y")
-	calls := f.calls()
-	if len(calls) != 3 {
-		t.Fatalf("calls = %q", calls)
+	if len(f.writes) != 2 {
+		t.Fatalf("writes = %q", f.writes)
 	}
-	for _, call := range calls {
+	for _, call := range f.writes {
 		if !strings.HasPrefix(call, "skills ") || !strings.HasSuffix(call, " actor=agent") {
 			t.Fatalf("call %q", call)
 		}
 	}
-	if !m.alarm || !strings.Contains(m.status, "an agent may not write a skill") {
+	if !m.alarm || !strings.Contains(m.status, "an agent cannot write a skill") {
 		t.Fatalf("status = %q", m.status)
 	}
 	after, _ := os.ReadFile(m.repo.skillFile("alpha"))
 	if string(after) != string(before) || f.git(f.dir, "rev-parse", "HEAD") != head || len(f.subjects()) != 1 {
 		t.Fatalf("a skill changed: %q %v", after, f.subjects())
+	}
+	press(m, "n")
+	typeKeys(m, "deploy")
+	press(m, "enter")
+	if !m.alarm || !strings.Contains(m.status, "an agent cannot write a skill") {
+		t.Fatalf("n as an agent: %q", m.status)
 	}
 	if _, err := os.Lstat(m.repo.skillDir("deploy")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("deploy reached the working copy")
@@ -487,19 +580,16 @@ func TestTheScreenStartsNoAgent(t *testing.T) {
 			}
 		}
 	}
-	for _, args := range [][]string{
-		saveArgs(tierPublic, "a", "/d", "/r"), removeArgs("a", "/r"),
-		renameArgs("a", "b", "/r"), promoteArgs("a", "/r", true),
-	} {
-		if args[0] != "skills" {
-			t.Fatalf("c3po %v is not a skills command", args)
-		}
-	}
 }
 
-func TestRunC3PONamesAMissingCommand(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
-	if _, err := runC3PO(context.Background(), "skills", "save"); err == nil || err.Error() != "c3po is not on PATH" {
-		t.Fatalf("err = %v", err)
+// The screen's store is the exported c3po functions.
+func TestTheStoreIsC3PO(t *testing.T) {
+	t.Setenv("C3PO_ACTOR", "")
+	s := c3poStore()
+	if s.save == nil || s.remove == nil || s.rename == nil || s.get == nil || s.list == nil || s.promote == nil {
+		t.Fatal("a c3po function is missing")
+	}
+	if _, err := s.list(c3poskills.Request{Tier: string(tierPublic)}); !errors.Is(err, c3poskills.ErrPrivateOnly) {
+		t.Fatalf("list public: %v", err)
 	}
 }

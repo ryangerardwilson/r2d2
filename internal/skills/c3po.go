@@ -1,84 +1,51 @@
 package skills
 
 import (
-	"bytes"
-	"context"
-	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"time"
+
+	c3poskills "github.com/ryangerardwilson/c3po/skills"
 )
 
-// tier is where a skill is stored. Only a public skill reaches the skills
-// repository; c3po routes a save from the tier alone.
+// tier is where a skill is stored. A public skill is a directory in the
+// skills repository; a private skill is one SKILL.md in c3po's private
+// store. Each tier has its own list.
 type tier string
 
 const (
 	tierPublic  tier = "public"
 	tierPrivate tier = "private"
-	// c3poTimeout bounds one c3po skill command. A save commits and pushes.
-	c3poTimeout = 3 * time.Minute
 )
 
-func (t tier) other() tier {
-	if t == tierPrivate {
-		return tierPublic
-	}
-	return tierPrivate
+// store is the c3po skills functions. r2d2 calls them in process and never
+// runs the c3po command; c3po makes every skill write and refuses an agent.
+type store struct {
+	save    func(c3poskills.Request) (c3poskills.Result, error)
+	remove  func(c3poskills.Request) (c3poskills.Result, error)
+	rename  func(c3poskills.Request) (c3poskills.Result, error)
+	get     func(c3poskills.Request) (c3poskills.Result, error)
+	list    func(c3poskills.Request) ([]string, error)
+	promote func(c3poskills.Request, io.Writer) (c3poskills.Result, error)
 }
 
-// c3poFunc runs one c3po command and returns its standard output.
-type c3poFunc func(ctx context.Context, args ...string) (string, error)
-
-// runC3PO runs c3po with stdin closed. The environment passes through as it
-// is, so a caller c3po counts as an agent stays refused. An error carries
-// what c3po printed.
-func runC3PO(ctx context.Context, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, c3poTimeout)
-	defer cancel()
-	var stdout, stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, "c3po", args...)
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	if err == nil {
-		return stdout.String(), nil
+// c3poStore is the exported c3po skills functions.
+func c3poStore() store {
+	return store{
+		save:    c3poskills.Save,
+		remove:  c3poskills.Remove,
+		rename:  c3poskills.Rename,
+		get:     c3poskills.Get,
+		list:    c3poskills.List,
+		promote: c3poskills.Promote,
 	}
-	if errors.Is(err, exec.ErrNotFound) {
-		return "", errors.New("c3po is not on PATH")
-	}
-	text := oneLine(stderr.String())
-	if text == "" {
-		text = oneLine(stdout.String())
-	}
-	if text == "" {
-		text = err.Error()
-	}
-	return stdout.String(), errors.New(text)
 }
 
-// saveArgs writes the skill directory at path as name in the given tier.
-func saveArgs(t tier, name, path, checkout string) []string {
-	return []string{"skills", "save", "--tier", string(t), "--name", name, "--path", path, "--repo", checkout}
-}
-
-func removeArgs(name, checkout string) []string {
-	return []string{"skills", "remove", "--tier", string(tierPublic), "--name", name, "--repo", checkout}
-}
-
-func renameArgs(from, to, checkout string) []string {
-	return []string{"skills", "rename", "--tier", string(tierPublic), "--from", from, "--to", to, "--repo", checkout}
-}
-
-// promoteArgs prints the diff a promotion would make. Only apply writes.
-func promoteArgs(name, checkout string, apply bool) []string {
-	args := []string{"skills", "promote", "--name", name, "--repo", checkout}
-	if apply {
-		args = append(args, "--apply")
-	}
-	return args
+// privateNames lists the private skills through c3po.
+func (s store) privateNames() ([]string, error) {
+	return s.list(c3poskills.Request{Tier: string(tierPrivate)})
 }
 
 // stage puts a skill in a new directory under root, outside the checkout,
@@ -103,6 +70,20 @@ func stage(root, name, from string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, "SKILL.md"), nil
+}
+
+// stagePrivate puts the private skill name in a new draft under root, with
+// the SKILL.md c3po get writes, and returns that SKILL.md.
+func stagePrivate(root, name string, s store) (string, error) {
+	path, err := stage(root, name, "")
+	if err != nil {
+		return "", err
+	}
+	if _, err := s.get(c3poskills.Request{Tier: string(tierPrivate), Name: name, Path: path}); err != nil {
+		unstage(path)
+		return "", err
+	}
+	return path, nil
 }
 
 // unstage removes the draft that stage made for path.
