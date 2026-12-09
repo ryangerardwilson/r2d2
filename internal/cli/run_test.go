@@ -117,6 +117,26 @@ func TestLooptabRunsInR2d2(t *testing.T) {
 	}
 }
 
+func TestDocsIsListedAndRunsInR2d2(t *testing.T) {
+	var out, err bytes.Buffer
+	if code := Run([]string{"r2d2", "help"}, &out, &err); code != 0 {
+		t.Fatalf("code %d", code)
+	}
+	_, after, _ := strings.Cut(out.String(), "screens:\n")
+	if !strings.Contains(after, "docs         documents in nebula s3, .md and .xlsx") {
+		t.Fatalf("screens\n%s", after)
+	}
+	out.Reset()
+	if code := Run([]string{"r2d2", "docs", "help"}, &out, &err); code != 0 || !strings.Contains(out.String(), "r2d2 docs") {
+		t.Fatalf("docs help %d\n%s%s", code, out.String(), err.String())
+	}
+	out.Reset()
+	err.Reset()
+	if code := Run([]string{"r2d2", "docs", "extra"}, &out, &err); code != 2 {
+		t.Fatalf("docs extra %d\n%s", code, err.String())
+	}
+}
+
 func TestSkillsIsListedAndExplained(t *testing.T) {
 	var out, err bytes.Buffer
 	if code := Run([]string{"r2d2", "help"}, &out, &err); code != 0 {

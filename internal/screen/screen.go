@@ -13,8 +13,8 @@ type Screen struct {
 	Blurb string
 }
 
-// Screens are the screens r2d2 opens, in menu order. web, looptab, health,
-// rec, and skills are implemented here. The others run in this process through the
+// Screens are the screens r2d2 opens, in menu order. web, docs, looptab,
+// health, rec, and skills are implemented here. The others run in this process through the
 // c3po screen package. musica is not a screen: r2d2 musica calls the musica
 // player package from internal/cli and is not in the menu.
 var Screens = []Screen{
@@ -22,6 +22,7 @@ var Screens = []Screen{
 	{"cyclotree", "calls of one function, as a tree you move with hjkl"},
 	{"l", "compact gray tree of a directory"},
 	{"o", "vim-inspired file navigator"},
+	{"docs", "documents in nebula s3, .md and .xlsx"},
 	{"tunnel", "Cloudflare Tunnel route editor"},
 	{"gdrive", "Drive preset, then browse"},
 	{"pass", "1Password vaults, then copy one item"},
@@ -51,11 +52,11 @@ func Known(name string) bool {
 
 // Own reports whether r2d2 runs the screen itself rather than through c3po.
 func Own(name string) bool {
-	return name == "web" || name == "looptab" || name == "health" || name == "rec" || name == "skills"
+	return name == "web" || name == "docs" || name == "looptab" || name == "health" || name == "rec" || name == "skills"
 }
 
-// Launch runs a screen that lives in c3po. web, looptab, health, rec, and
-// skills are not launched here, and musica is not a screen. Arguments after the screen
+// Launch runs a screen that lives in c3po. web, docs, looptab, health, rec,
+// and skills are not launched here, and musica is not a screen. Arguments after the screen
 // name, including --resume, are passed through.
 func Launch(name string, args []string, stdout, stderr io.Writer) int {
 	if Own(name) || !Known(name) {

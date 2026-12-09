@@ -6,7 +6,7 @@ r2d2 is the terminal program. Running it opens a screen menu. c3po stays the age
 ## Requirements
 ### Requirement: r2d2 opens the screens
 
-The module SHALL build one command, `r2d2`. On a terminal, `r2d2` with no arguments SHALL open a screen menu and SHALL NOT print the text help. `j` and `k` SHALL move the cursor and SHALL wrap. On the last screen, `j` SHALL move to the first screen. On the first screen, `k` SHALL move to the last screen. Enter and `l` SHALL open the selected screen. `h` SHALL do nothing on the menu. `q` SHALL quit r2d2. The menu and `r2d2 web` SHALL NOT write shortcut text until the operator presses `?`. `?` SHALL toggle that list, and a second `?` SHALL hide it. While the list is open, `j` and `k` SHALL NOT move. When stdout is not a terminal, `r2d2` with no arguments SHALL print the screen list and SHALL exit 0. `r2d2 help` SHALL print that same list and SHALL exit 0. The screens SHALL be `web`, `cyclotree`, `l`, `o`, `tunnel`, `gdrive`, `pass`, `deport`, `xl`, `looptab`, `slack`, `health`, and `rec`. `r2d2 version` SHALL print a line that starts with `r2d2 `. An unknown screen SHALL exit 2 and SHALL name that screen. `web`, `looptab`, `health`, and `rec` SHALL run inside r2d2. Every other screen SHALL run inside r2d2 through the c3po screen package, with the remaining arguments, including `--resume`. `musica` SHALL NOT be a screen, and the menu SHALL NOT list it. `r2d2 musica` SHALL still run inside r2d2 and SHALL NOT exit as an unknown screen: with no further arguments it SHALL show the Tesseract Musica center through the launcher's `open.sh musica`, and with arguments it SHALL call the musica `player` package. r2d2 SHALL NOT exec `c3po tui`.
+The module SHALL build one command, `r2d2`. On a terminal, `r2d2` with no arguments SHALL open a screen menu and SHALL NOT print the text help. `j` and `k` SHALL move the cursor and SHALL wrap. On the last screen, `j` SHALL move to the first screen. On the first screen, `k` SHALL move to the last screen. Enter and `l` SHALL open the selected screen. `h` SHALL do nothing on the menu. `q` SHALL quit r2d2. The menu and `r2d2 web` SHALL NOT write shortcut text until the operator presses `?`. `?` SHALL toggle that list, and a second `?` SHALL hide it. While the list is open, `j` and `k` SHALL NOT move. When stdout is not a terminal, `r2d2` with no arguments SHALL print the screen list and SHALL exit 0. `r2d2 help` SHALL print that same list and SHALL exit 0. The screens SHALL be `web`, `cyclotree`, `l`, `o`, `docs`, `tunnel`, `gdrive`, `pass`, `deport`, `xl`, `looptab`, `slack`, `health`, and `rec`. `r2d2 version` SHALL print a line that starts with `r2d2 `. An unknown screen SHALL exit 2 and SHALL name that screen. `web`, `docs`, `looptab`, `health`, and `rec` SHALL run inside r2d2. Every other screen SHALL run inside r2d2 through the c3po screen package, with the remaining arguments, including `--resume`. `musica` SHALL NOT be a screen, and the menu SHALL NOT list it. `r2d2 musica` SHALL still run inside r2d2 and SHALL NOT exit as an unknown screen: with no further arguments it SHALL show the Tesseract Musica center through the launcher's `open.sh musica`, and with arguments it SHALL call the musica `player` package. r2d2 SHALL NOT exec `c3po tui`.
 
 Above the screen list, the menu SHALL draw the R2-D2 picture: a domed head, one round photoreceptor drawn as O, a barrel body with panel lines, and three feet. The picture SHALL be 24 lines, and its longest line SHALL be 32 runes. The letters in the picture SHALL be only I, J, L, and O, which draw the feet and the photoreceptor. The droid and the main menu view SHALL NOT contain `quit`, `j/k`, or `musica`. The droid SHALL load in: every 70 ms one more line SHALL appear, from the top down, until the figure is whole. When the figure is whole the tick SHALL stop. The draw SHALL NOT restart. Keys SHALL stay live during the draw. A key SHALL NOT start a tick, and a key that does nothing SHALL NOT stop the tick in flight. Enter and `l` SHALL return only the command that opens the screen; `q`, `ctrl+c`, `esc` with the shortcuts closed, and a screen that exits with the app-quit status SHALL return only the quit.
 
@@ -272,3 +272,38 @@ An essay, a page, and a long landing field SHALL open in `vim -c Wrap`. The save
 - **THEN** r2d2 SHALL print the skills help without the c3po screen package
 - **AND** the command SHALL exit 0
 
+
+### Requirement: r2d2 lists the docs screen
+
+`docs` SHALL be a screen, listed in `screen.Screens`, the menu, and `r2d2 help` right after `o`. `docs` SHALL run inside r2d2 and SHALL NOT go through the c3po screen package. `screen.Own` SHALL report `docs`, and `screen.Launch` SHALL reject it. `r2d2 docs help` SHALL print the keys and SHALL exit 0. An unknown extra argument SHALL exit 2.
+
+The tree SHALL be the nebula s3 bucket `docs`, called in process through `github.com/ryangerardwilson/nebula/s3`. On open the screen SHALL make the bucket when it is missing. The object SHALL be the document. A document SHALL be only a `.md` or a `.xlsx` key, and the suffix match SHALL ignore case. A directory SHALL be the next segment of an object key. An empty directory SHALL be one marker object, `<prefix>/.dir`, which SHALL NOT be listed; a directory that holds only its marker SHALL still be listed. The screen SHALL NOT read or write `~/Documents`, SHALL NOT run a shell or `xdg-open`, and SHALL NOT add a bucket other than `docs`.
+
+The screen SHALL paint its frame before the listing arrives. `j` and `k` SHALL move and SHALL wrap. `l` and right SHALL enter a directory or open a document. `h` and left SHALL go to the parent prefix, and at the root `h` SHALL stay. `a` SHALL ask for a document name, and SHALL refuse a name that does not end in `.md` or `.xlsx`, a name with a slash, and a name that already exists. `d` SHALL ask for one directory segment and SHALL write its marker; it SHALL refuse a slash, an empty name, and a segment that is not a legal key. `dd` SHALL delete the document, or the marker of an empty directory, and SHALL refuse a directory that still holds a document or a subdirectory. `r` SHALL rename the document or the directory with one new segment under the same rules; renaming a directory SHALL move every key under it. `m` SHALL move the document into an existing directory, or the root for an empty answer, and SHALL keep its file name. Rename and move SHALL use `Move` and SHALL NOT leave the old key. `q` SHALL quit r2d2. `?` SHALL toggle the shortcut list, and while it is open `j` and `k` SHALL NOT move.
+
+Opening a document SHALL get the object into a temp file under the system temp dir and SHALL remove that file after. A `.md` SHALL open in `$VISUAL`, then `$EDITOR`, then `vim`; a `.xlsx` SHALL open in `r2d2 xl <path>`. The screen SHALL wait, and after a 0 exit SHALL put the temp file back to the same key. A non-zero exit SHALL leave the object unchanged and SHALL say so. A failed get SHALL NOT create an object.
+
+#### Scenario: The menu lists docs
+
+- **WHEN** the menu opens, or the operator runs `r2d2 help`
+- **THEN** the screen list SHALL have a `docs` row after `o`
+
+#### Scenario: A name that is not a document is refused
+
+- **WHEN** the operator presses `a` and types `notes.txt`
+- **THEN** the screen SHALL say the name must end in `.md` or `.xlsx`
+- **AND** no object SHALL be put
+
+#### Scenario: A directory marker is not a document
+
+- **GIVEN** the bucket holds only `taxes/.dir`
+- **WHEN** the root is listed
+- **THEN** the listing SHALL show the directory `taxes`
+- **AND** inside `taxes` the listing SHALL be empty
+
+#### Scenario: A saved markdown file is put back
+
+- **GIVEN** the bucket holds `notes.md`
+- **WHEN** the operator opens it and the editor writes new text and exits 0
+- **THEN** the object `notes.md` SHALL hold that text
+- **AND** the temp file SHALL be gone

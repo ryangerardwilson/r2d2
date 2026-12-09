@@ -46,6 +46,21 @@ func TestHealthAndMusicaAreNotSentToC3po(t *testing.T) {
 	}
 }
 
+func TestTheMenuListsDocsAfterO(t *testing.T) {
+	if !Known("docs") || !Own("docs") {
+		t.Fatal("docs is not an r2d2 screen")
+	}
+	for i, s := range Screens {
+		if s.Name == "o" && (i+1 >= len(Screens) || Screens[i+1].Name != "docs") {
+			t.Fatalf("docs is not after o: %v", Screens)
+		}
+	}
+	var out, errb bytes.Buffer
+	if code := Launch("docs", []string{"help"}, &out, &errb); code != 2 {
+		t.Fatalf("docs was sent to c3po: %d", code)
+	}
+}
+
 func TestSkillsIsAScreenRunInsideR2d2(t *testing.T) {
 	if !Known("skills") || !Own("skills") {
 		t.Fatal("skills is not an r2d2 screen")

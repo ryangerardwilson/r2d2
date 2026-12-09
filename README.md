@@ -6,6 +6,8 @@ On a terminal, `r2d2` with no arguments opens that menu. `j` and `k` move, Enter
 
 `r2d2 web` is the admin panel for [ryangerardwilson.com](https://ryangerardwilson.com). The other screens run in this process. There is no `c3po tui` command. A session restores with `r2d2 <screen> --resume <id>`.
 
+`r2d2 docs` is the navigator for Ryan's documents, in the shape of `r2d2 o`. The tree is the nebula s3 bucket `docs`, not the disk: each object is a document, a `.md` or a `.xlsx` file, and a directory is the next segment of a key. Nothing is kept under `~/Documents`, and nebula's backup of that store is the backup. `a` creates a document, `d` a directory, `dd` deletes, `r` renames, and `m` moves a document into a directory. `l` opens a `.md` in `$VISUAL`, `$EDITOR`, or vim and a `.xlsx` in `r2d2 xl` on a temp copy, and puts it back when the editor exits 0.
+
 `r2d2 looptab` lists the Looptab jobs. Enter runs the selected job once through `looptab now`. `e` opens the jobs file in vim, and when vim exits c3po installs it onto the scheduler and the list reloads. The screen calls the exported c3po looptab functions; `c3po looptab` is the command line and does not open vim.
 
 `r2d2 slack` shows the Slack desk. `h` and `l` switch workspace. The table is direct messages, tags, and what to know. Enter opens the row. `r` marks it read on the desk. Opening a row does not mark it read. `s` syncs the desk from Slack. The screen shows when the desk last synced. The user token is not shown.
@@ -23,6 +25,7 @@ r2d2 web
 r2d2 cyclotree [symbol] [dir]
 r2d2 l [path] [flags]
 r2d2 o [args...]
+r2d2 docs
 r2d2 tunnel
 r2d2 gdrive
 r2d2 pass
@@ -57,7 +60,7 @@ From a checkout:
 ./install.sh
 ```
 
-The binary is installed to `$R2D2_INSTALL_DIR` or `~/.local/bin`. The source version is 1.0.0. A clean checkout reports `r2d2 1.0.0+<commit>`. Uncommitted changes add `-dirty`. A commit that is installed moves that version with `c3po version bump`.
+The binary is installed to `$R2D2_INSTALL_DIR` or `~/.local/bin`. The source version is 1.1.0. A clean checkout reports `r2d2 1.1.0+<commit>`. Uncommitted changes add `-dirty`. A commit that is installed moves that version with `c3po version bump`.
 
 ```sh
 GOBIN="$HOME/.local/bin" go install github.com/ryangerardwilson/r2d2/cmd/r2d2@v0.1.0
