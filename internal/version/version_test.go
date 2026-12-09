@@ -6,7 +6,7 @@ func TestStringAddsTheCommit(t *testing.T) {
 	old := Commit
 	Commit = "abc1234"
 	t.Cleanup(func() { Commit = old })
-	if got := String(); got != "0.1.0+abc1234" {
+	if got := String(); got != Version+"+abc1234" {
 		t.Fatalf("%s", got)
 	}
 }
