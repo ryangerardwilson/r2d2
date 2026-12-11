@@ -2,20 +2,13 @@ package version
 
 import "testing"
 
-func TestStringAddsTheCommit(t *testing.T) {
+func TestStringLeavesTheCommitOut(t *testing.T) {
 	old := Commit
-	Commit = "abc1234"
 	t.Cleanup(func() { Commit = old })
-	if got := String(); got != Version+"+abc1234" {
-		t.Fatalf("%s", got)
-	}
-}
-
-func TestStringOmitsAnEmptyCommit(t *testing.T) {
-	old := Commit
-	Commit = ""
-	t.Cleanup(func() { Commit = old })
-	if got := String(); got != Version {
-		t.Fatalf("%s", got)
+	for _, c := range []string{"", "unknown", "abc1234", "abc1234-dirty"} {
+		Commit = c
+		if got := String(); got != Version {
+			t.Fatalf("commit %q: %s", c, got)
+		}
 	}
 }

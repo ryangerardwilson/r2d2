@@ -60,7 +60,7 @@ From a checkout:
 ./install.sh
 ```
 
-The binary is installed to `$R2D2_INSTALL_DIR` or `~/.local/bin`. The source version is 1.1.0. A clean checkout reports `r2d2 1.1.0+<commit>`. Uncommitted changes add `-dirty`. A commit that is installed moves that version with `c3po version bump`.
+The binary is installed to `$R2D2_INSTALL_DIR` or `~/.local/bin`. The source version is 2.0.0, and `r2d2 version` reports `r2d2 2.0.0`. The commit is not part of the version, and uncommitted changes do not change it. A commit that is installed moves that version with `c3po version bump`.
 
 ```sh
 GOBIN="$HOME/.local/bin" go install github.com/ryangerardwilson/r2d2/cmd/r2d2@v0.1.0

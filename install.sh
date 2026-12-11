@@ -55,6 +55,10 @@ install_from_source() {
   local source_path=$1
   [[ -d "$source_path" ]] || die "source path does not exist: $source_path"
   require_command go
+  # An install is a release of the checked-out commit: c3po version check
+  # refuses a dirty tree, a commit not on its upstream, and an unmoved version.
+  require_command c3po
+  c3po version check --root "$source_path" || die "c3po version check refused this install"
   mkdir -p "$INSTALL_DIR"
   local version commit source_hash build_time ldflags pkg
   read -r version commit source_hash < <(source_version_meta "$source_path")

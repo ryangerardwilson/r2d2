@@ -32,9 +32,9 @@ const pacmanSample = `[2026-10-28T09:03:32+0530] [ALPM] upgraded omarchy (4.0.4-
 
 func TestFactsReadTheVersionsAndHardware(t *testing.T) {
 	fakeReaders(t, map[string]string{
-		"c3po":            "c3po 0.5.0+4e9be68",
+		"c3po":            "c3po 2.0.0",
 		"nebula":          "0.1.0",
-		"tesseract":       "0.1.0-12-g5d42b4d",
+		"tesseract":       "1.0.0",
 		"omarchy-version": "4.5.0-3",
 	}, map[string]string{
 		pacmanLog:   pacmanSample,
@@ -45,9 +45,9 @@ func TestFactsReadTheVersionsAndHardware(t *testing.T) {
 	})
 	got := loadFacts()
 	want := facts{
-		c3po:      "0.5.0+4e9be68",
+		c3po:      "2.0.0",
 		nebula:    "0.1.0",
-		tesseract: "0.1.0-12-g5d42b4d",
+		tesseract: "1.0.0",
 		omarchy:   "4.5.0-3",
 		updated:   "2026-11-19  4.5.0-3",
 		hardware:  "Dell Inc. Precision 3591  ·  Intel Core Ultra 5 135H  ·  62 GB",
@@ -78,9 +78,9 @@ func TestMissingFactsAreLeftOut(t *testing.T) {
 func TestTheMenuShowsTheFacts(t *testing.T) {
 	var m tea.Model = model{}
 	m, cmd := m.Update(factsMsg{
-		c3po:      "0.5.0+4e9be68",
+		c3po:      "2.0.0",
 		nebula:    "0.1.0",
-		tesseract: "0.1.0-12-g5d42b4d",
+		tesseract: "1.0.0",
 		omarchy:   "4.5.0-3",
 		updated:   "2026-11-19  4.5.0-3",
 		hardware:  "Dell Inc. Precision 3591  ·  Intel Core Ultra 5 135H  ·  62 GB",
@@ -91,9 +91,9 @@ func TestTheMenuShowsTheFacts(t *testing.T) {
 	view := m.View()
 	for _, want := range []string{
 		"r2d2       " + version.String(),
-		"c3po       0.5.0+4e9be68",
+		"c3po       2.0.0",
 		"nebula     0.1.0",
-		"tesseract  0.1.0-12-g5d42b4d",
+		"tesseract  1.0.0",
 		"omarchy    4.5.0-3",
 		"updated    2026-11-19  4.5.0-3",
 		"hardware   Dell Inc. Precision 3591  ·  Intel Core Ultra 5 135H  ·  62 GB",
