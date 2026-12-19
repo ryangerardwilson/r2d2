@@ -117,6 +117,13 @@ func TestLooptabRunsInR2d2(t *testing.T) {
 	}
 }
 
+func TestBooksIsListedAndRunsInR2d2(t *testing.T) {
+	var out, err bytes.Buffer
+	if code := Run([]string{"r2d2", "books", "help"}, &out, &err); code != 0 || !strings.Contains(out.String(), "r2d2 books") {
+		t.Fatalf("books help %d\n%s%s", code, out.String(), err.String())
+	}
+}
+
 func TestDocsIsListedAndRunsInR2d2(t *testing.T) {
 	var out, err bytes.Buffer
 	if code := Run([]string{"r2d2", "help"}, &out, &err); code != 0 {

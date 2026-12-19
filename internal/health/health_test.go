@@ -210,7 +210,6 @@ func TestKeepFailureIsDown(t *testing.T) {
 func TestUnits(t *testing.T) {
 	f := healthy()
 	f.units["looptab.service"] = Unit{Load: "loaded", Active: "inactive", Sub: "dead", Result: "success"}
-	f.units["gdrive.timer"] = fired(3 * time.Hour)
 	f.units["nebula-keep.timer"] = Unit{Load: "loaded", Active: "active", Sub: "waiting", Result: "success", Scheduled: true}
 	f.units["genesys.service"] = Unit{Load: "loaded", Active: "failed", Sub: "failed", Result: "exit-code", Status: "1"}
 	f.units["tesseract-restore.service"] = Unit{Load: "loaded", Active: "failed", Sub: "failed", Result: "exit-code", Status: "2"}
@@ -221,7 +220,6 @@ func TestUnits(t *testing.T) {
 		"looptab.service":            Down,
 		"antibloat-observer.service": Down,
 		"gmail.timer":                OK,
-		"gdrive.timer":               Down,
 		"nebula-keep.timer":          Waiting,
 		"genesys.timer":              Down,
 		"tesseract-restore.service":  Down,
@@ -232,9 +230,6 @@ func TestUnits(t *testing.T) {
 		}
 	}
 	if got := rowNamed(t, rows, "genesys.timer"); got.Reason != "last run failed (exit-code, status 1)" {
-		t.Fatalf("%+v", got)
-	}
-	if got := rowNamed(t, rows, "gdrive.timer"); got.Reason != "last run 3h ago, every 1h" {
 		t.Fatalf("%+v", got)
 	}
 }

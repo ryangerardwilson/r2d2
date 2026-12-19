@@ -6,7 +6,7 @@ r2d2 is the terminal program. Running it opens a screen menu. c3po stays the age
 ## Requirements
 ### Requirement: r2d2 opens the screens
 
-The module SHALL build one command, `r2d2`. On a terminal, `r2d2` with no arguments SHALL open a screen menu and SHALL NOT print the text help. `j` and `k` SHALL move the cursor and SHALL wrap. On the last screen, `j` SHALL move to the first screen. On the first screen, `k` SHALL move to the last screen. Enter and `l` SHALL open the selected screen. `h` SHALL do nothing on the menu. `q` SHALL quit r2d2. The menu and `r2d2 web` SHALL NOT write shortcut text until the operator presses `?`. `?` SHALL toggle that list, and a second `?` SHALL hide it. While the list is open, `j` and `k` SHALL NOT move. When stdout is not a terminal, `r2d2` with no arguments SHALL print the screen list and SHALL exit 0. `r2d2 help` SHALL print that same list and SHALL exit 0. The screens SHALL be `web`, `cyclotree`, `l`, `o`, `docs`, `tunnel`, `gdrive`, `pass`, `deport`, `xl`, `looptab`, `slack`, `health`, and `rec`. `r2d2 version` SHALL print a line that starts with `r2d2 `. An unknown screen SHALL exit 2 and SHALL name that screen. `web`, `docs`, `looptab`, `health`, and `rec` SHALL run inside r2d2. Every other screen SHALL run inside r2d2 through the c3po screen package, with the remaining arguments, including `--resume`. `musica` SHALL NOT be a screen, and the menu SHALL NOT list it. `r2d2 musica` SHALL still run inside r2d2 and SHALL NOT exit as an unknown screen: with no further arguments it SHALL show the Tesseract Musica center through the launcher's `open.sh musica`, and with arguments it SHALL call the musica `player` package. r2d2 SHALL NOT exec `c3po tui`.
+The module SHALL build one command, `r2d2`. On a terminal, `r2d2` with no arguments SHALL open a screen menu and SHALL NOT print the text help. `j` and `k` SHALL move the cursor and SHALL wrap. On the last screen, `j` SHALL move to the first screen. On the first screen, `k` SHALL move to the last screen. Enter and `l` SHALL open the selected screen. `h` SHALL do nothing on the menu. `q` SHALL quit r2d2. The menu and `r2d2 web` SHALL NOT write shortcut text until the operator presses `?`. `?` SHALL toggle that list, and a second `?` SHALL hide it. While the list is open, `j` and `k` SHALL NOT move. When stdout is not a terminal, `r2d2` with no arguments SHALL print the screen list and SHALL exit 0. `r2d2 help` SHALL print that same list and SHALL exit 0. The screens SHALL be `web`, `cyclotree`, `l`, `o`, `docs`, `books`, `tunnel`, `pass`, `deport`, `xl`, `looptab`, `slack`, `health`, and `rec`. `r2d2 version` SHALL print a line that starts with `r2d2 `. An unknown screen SHALL exit 2 and SHALL name that screen. `web`, `docs`, `books`, `looptab`, `health`, and `rec` SHALL run inside r2d2. Every other screen SHALL run inside r2d2 through the c3po screen package, with the remaining arguments, including `--resume`. `musica` SHALL NOT be a screen, and the menu SHALL NOT list it. `r2d2 musica` SHALL still run inside r2d2 and SHALL NOT exit as an unknown screen: with no further arguments it SHALL show the Tesseract Musica center through the launcher's `open.sh musica`, and with arguments it SHALL call the musica `player` package. r2d2 SHALL NOT exec `c3po tui`.
 
 Above the screen list, the menu SHALL draw the R2-D2 picture: a domed head, one round photoreceptor drawn as O, a barrel body with panel lines, and three feet. The picture SHALL be 24 lines, and its longest line SHALL be 32 runes. The letters in the picture SHALL be only I, J, L, and O, which draw the feet and the photoreceptor. The droid and the main menu view SHALL NOT contain `quit`, `j/k`, or `musica`. The droid SHALL load in: every 70 ms one more line SHALL appear, from the top down, until the figure is whole. When the figure is whole the tick SHALL stop. The draw SHALL NOT restart. Keys SHALL stay live during the draw. A key SHALL NOT start a tick, and a key that does nothing SHALL NOT stop the tick in flight. Enter and `l` SHALL return only the command that opens the screen; `q`, `ctrl+c`, `esc` with the shortcuts closed, and a screen that exits with the app-quit status SHALL return only the quit.
 
@@ -272,7 +272,6 @@ An essay, a page, and a long landing field SHALL open in `vim -c Wrap`. The save
 - **THEN** r2d2 SHALL print the skills help without the c3po screen package
 - **AND** the command SHALL exit 0
 
-
 ### Requirement: r2d2 lists the docs screen
 
 `docs` SHALL be a screen, listed in `screen.Screens`, the menu, and `r2d2 help` right after `o`. `docs` SHALL run inside r2d2 and SHALL NOT go through the c3po screen package. `screen.Own` SHALL report `docs`, and `screen.Launch` SHALL reject it. `r2d2 docs help` SHALL print the keys and SHALL exit 0. An unknown extra argument SHALL exit 2.
@@ -307,3 +306,15 @@ Opening a document SHALL get the object into a temp file under the system temp d
 - **WHEN** the operator opens it and the editor writes new text and exits 0
 - **THEN** the object `notes.md` SHALL hold that text
 - **AND** the temp file SHALL be gone
+
+### Requirement: r2d2 lists the books screen
+
+`books` SHALL be a screen, listed in `screen.Screens`, the menu, and `r2d2 help` right after `docs`. `books` SHALL run inside r2d2 and SHALL NOT go through the c3po screen package. `screen.Own` SHALL report `books`, and `screen.Launch` SHALL reject it. `r2d2 books help` SHALL print the keys and SHALL exit 0. An unknown extra argument SHALL exit 2.
+
+The tree SHALL be the nebula s3 bucket `books`, called in process through `github.com/ryangerardwilson/nebula/s3`. On open the screen SHALL make the bucket when it is missing. The object SHALL be the book. A book SHALL be only a `.pdf` key, and the suffix match SHALL ignore case. A directory SHALL be the next segment of an object key. The screen SHALL NOT read or write `~/Books`. Opening a book SHALL get the object into a temp file and SHALL open it in zathura. The temp file SHALL be removed after zathura exits.
+
+#### Scenario: The menu lists books
+
+- **WHEN** the menu opens, or the operator runs `r2d2 help`
+- **THEN** the screen list SHALL have a `books` row after `docs`
+

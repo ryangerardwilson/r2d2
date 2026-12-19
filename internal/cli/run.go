@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/ryangerardwilson/r2d2/internal/books"
 	"github.com/ryangerardwilson/r2d2/internal/docs"
 	"github.com/ryangerardwilson/r2d2/internal/health"
 	"github.com/ryangerardwilson/r2d2/internal/looptab"
@@ -31,8 +32,9 @@ const helpUsage = `r2d2 is the terminal program. c3po is the agent CLI.
   r2d2 o [args...]
   r2d2 docs
     the documents in the nebula s3 bucket docs, .md and .xlsx
+  r2d2 books
+    the books in the nebula s3 bucket books, .pdf
   r2d2 tunnel
-  r2d2 gdrive
   r2d2 pass
   r2d2 deport
   r2d2 xl [file]
@@ -97,6 +99,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return web.Run(rest[1:], stdout, stderr)
 	case "docs":
 		return docs.Run(rest[1:], stdout, stderr)
+	case "books":
+		return books.Run(rest[1:], stdout, stderr)
 	case "looptab":
 		return looptab.Run(rest[1:], stdout, stderr)
 	case "health":

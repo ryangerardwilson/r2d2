@@ -23,8 +23,8 @@ var Screens = []Screen{
 	{"l", "compact gray tree of a directory"},
 	{"o", "vim-inspired file navigator"},
 	{"docs", "documents in nebula s3, .md and .xlsx"},
+	{"books", "books in nebula s3, .pdf"},
 	{"tunnel", "Cloudflare Tunnel route editor"},
-	{"gdrive", "Drive preset, then browse"},
 	{"pass", "1Password vaults, then copy one item"},
 	{"deport", "occupied external ports, freed with dd"},
 	{"xl", "spreadsheet for a budget workbook"},
@@ -52,7 +52,7 @@ func Known(name string) bool {
 
 // Own reports whether r2d2 runs the screen itself rather than through c3po.
 func Own(name string) bool {
-	return name == "web" || name == "docs" || name == "looptab" || name == "health" || name == "rec" || name == "skills"
+	return name == "web" || name == "docs" || name == "books" || name == "looptab" || name == "health" || name == "rec" || name == "skills"
 }
 
 // Launch runs a screen that lives in c3po. web, docs, looptab, health, rec,
