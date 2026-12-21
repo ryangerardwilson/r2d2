@@ -45,6 +45,7 @@ var catalog = []check{
 	{kind: present, bucket: "backups", key: "musica.sqlite"},
 	{kind: present, bucket: "backups", key: "antibloat.sqlite"},
 	{kind: skippable, bucket: "backups", key: "crusade.sqlite", why: "crusade skips the put while its task table is empty"},
+	{kind: skippable, bucket: "backups", key: "l337.sqlite", why: "l337 skips the put until memory is marked"},
 }
 
 func (c check) title() string {

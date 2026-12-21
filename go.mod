@@ -1,10 +1,11 @@
 module github.com/ryangerardwilson/r2d2
 
-go 1.26.4
+go 1.27.4
 
 require (
 	github.com/charmbracelet/bubbletea v1.3.10
 	github.com/ryangerardwilson/c3po v0.5.1-0.20261221073812-73cf3ec030fe
+	github.com/ryangerardwilson/l337 v0.1.1
 	github.com/ryangerardwilson/nebula v0.0.0-20261123015757-e4f5e918fb18
 	github.com/ryangerardwilson/tesseract v0.1.1-0.20261125031953-6de63972cab2
 	golang.org/x/term v0.44.0

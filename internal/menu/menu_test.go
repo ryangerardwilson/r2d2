@@ -32,11 +32,11 @@ func TestMenuMovesAndWraps(t *testing.T) {
 		t.Fatalf("%s", m.View())
 	}
 	m, _ = m.Update(key("k"))
-	if !strings.Contains(m.View(), "> skills") {
+	if !strings.Contains(m.View(), "> l337") {
 		t.Fatalf("wrap\n%s", m.View())
 	}
 	m, _ = m.Update(key("j"))
-	if !strings.Contains(m.View(), "> web") || strings.Contains(m.View(), "> skills") {
+	if !strings.Contains(m.View(), "> web") || strings.Contains(m.View(), "> l337") {
 		t.Fatalf("back\n%s", m.View())
 	}
 }

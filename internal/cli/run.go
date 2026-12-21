@@ -8,6 +8,7 @@ import (
 	"github.com/ryangerardwilson/r2d2/internal/books"
 	"github.com/ryangerardwilson/r2d2/internal/docs"
 	"github.com/ryangerardwilson/r2d2/internal/health"
+	"github.com/ryangerardwilson/r2d2/internal/l337screen"
 	"github.com/ryangerardwilson/r2d2/internal/looptab"
 	"github.com/ryangerardwilson/r2d2/internal/menu"
 	"github.com/ryangerardwilson/r2d2/internal/rec"
@@ -51,6 +52,8 @@ const helpUsage = `r2d2 is the terminal program. c3po is the agent CLI.
   r2d2 skills
     the public and private skills menu; edit one in vim, and a public change
     is pushed
+  r2d2 l337
+    shared cross-agent memory browser; edit in vim, sync, harvest, or dream
   r2d2 version
   r2d2 help
 
@@ -112,6 +115,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return rec.Run(rest[1:], stdout, stderr)
 	case "skills":
 		return skills.Run(rest[1:], stdout, stderr)
+	case "l337":
+		return l337screen.Run(rest[1:], stdout, stderr)
 	}
 	if !screen.Known(name) {
 		fmt.Fprintf(stderr, "unknown screen %q\n", name)

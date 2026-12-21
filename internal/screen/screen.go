@@ -33,6 +33,7 @@ var Screens = []Screen{
 	{"health", "background jobs and nebula backups"},
 	{"rec", "screen recorder and camera"},
 	{"skills", "shared skills for Claude Code, Grok Build, and Codex"},
+	{"l337", "shared cross-agent memory across Claude, Codex, Grok, and Agy"},
 }
 
 // Line is the screen as the menu and the help list it, after a two-column mark.
@@ -52,7 +53,7 @@ func Known(name string) bool {
 
 // Own reports whether r2d2 runs the screen itself rather than through c3po.
 func Own(name string) bool {
-	return name == "web" || name == "docs" || name == "books" || name == "looptab" || name == "health" || name == "rec" || name == "skills"
+	return name == "web" || name == "docs" || name == "books" || name == "looptab" || name == "health" || name == "rec" || name == "skills" || name == "l337"
 }
 
 // Launch runs a screen that lives in c3po. web, docs, looptab, health, rec,
