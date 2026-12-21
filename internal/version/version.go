@@ -3,7 +3,7 @@ package version
 // Version is the r2d2 release. install.sh stamps the commit beside it, not
 // into it.
 var (
-	Version    = "3.0.0"
+	Version    = "3.2.0"
 	Commit     = ""
 	SourceHash = ""
 	BuildTime  = ""

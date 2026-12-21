@@ -86,6 +86,10 @@ func (f *fixture) store() store {
 			f.record("promote", r)
 			return c3poskills.Promote(r, diff)
 		},
+		sync: func(r c3poskills.Request) error {
+			f.reads = append(f.reads, "sync --repo "+r.Repo)
+			return f.syncErr
+		},
 	}
 }
 
@@ -170,6 +174,9 @@ func (f *fixture) privateNames() []string {
 // privateSkill puts a skill in the fake private store.
 func (f *fixture) privateSkill(name, body string) {
 	f.t.Helper()
+	if !strings.HasPrefix(body, "---\n") {
+		body = "---\nname: " + name + "\ndescription: d\n---\n" + body
+	}
 	writeFile(f.t, filepath.Join(f.private, name, "SKILL.md"), body)
 }
 
@@ -346,11 +353,13 @@ func TestPrivateWritesGoThroughC3PO(t *testing.T) {
 	}
 	typeKeys(m, "notes")
 	press(m, "enter")
-	if m.alarm || strings.Join(m.rows, ",") != "notes" || f.privateBody("notes") != "Our client runbook.\n" {
+	body := strings.Replace(skillScaffold("notes"), "\ndescription:\n", "\ndescription: d\n", 1) + "Our client runbook.\n"
+	if m.alarm || strings.Join(m.rows, ",") != "notes" || f.privateBody("notes") != body {
 		t.Fatalf("status %q rows %v body %q", m.status, m.rows, f.privateBody("notes"))
 	}
 	press(m, "enter")
-	if f.privateBody("notes") != "Our client runbook.\nOur client runbook.\n" {
+	body += "Our client runbook.\n"
+	if f.privateBody("notes") != body {
 		t.Fatalf("edit saved %q", f.privateBody("notes"))
 	}
 	press(m, "r", "n")
@@ -401,6 +410,14 @@ func TestARefusedPrivateSaveKeepsTheDraft(t *testing.T) {
 	m := f.list(tierPrivate, "x\n")
 	m.openVim = func(_, path string) error {
 		writeFile(t, filepath.Join(filepath.Dir(path), "extra.md"), "e\n")
+		body, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		filled := strings.Replace(string(body), "\ndescription:\n", "\ndescription: d\n", 1)
+		if err := os.WriteFile(path, []byte(filled), 0o644); err != nil {
+			return err
+		}
 		return appendText(path, "x\n")
 	}
 	press(m, "n")
@@ -496,7 +513,7 @@ func TestPromoteShowsTheDiffFirst(t *testing.T) {
 	if m.alarm || !strings.HasPrefix(m.status, "pushed Promote notes") || len(m.rows) != 0 || len(f.privateNames()) != 0 {
 		t.Fatalf("status %q rows %v store %v", m.status, m.rows, f.privateNames())
 	}
-	if body, _ := os.ReadFile(m.repo.skillFile("notes")); string(body) != "Keep notes.\n" {
+	if body, _ := os.ReadFile(m.repo.skillFile("notes")); string(body) != "---\nname: notes\ndescription: d\n---\nKeep notes.\n" {
 		t.Fatalf("public notes = %q", body)
 	}
 	if drafts := f.drafts(); len(drafts) != 0 {
@@ -586,10 +603,31 @@ func TestTheScreenStartsNoAgent(t *testing.T) {
 func TestTheStoreIsC3PO(t *testing.T) {
 	t.Setenv("C3PO_ACTOR", "")
 	s := c3poStore()
-	if s.save == nil || s.remove == nil || s.rename == nil || s.get == nil || s.list == nil || s.promote == nil {
+	if s.save == nil || s.remove == nil || s.rename == nil || s.get == nil || s.list == nil || s.promote == nil || s.sync == nil {
 		t.Fatal("a c3po function is missing")
 	}
 	if _, err := s.list(c3poskills.Request{Tier: string(tierPublic)}); !errors.Is(err, c3poskills.ErrPrivateOnly) {
 		t.Fatalf("list public: %v", err)
+	}
+}
+
+// Opening a list asks c3po to publish the discovery copies. A sync failure
+// is shown, and the list still opens.
+func TestOpeningAListSyncsDiscoveryCopies(t *testing.T) {
+	f := newFixture(t, "alpha")
+	m := f.model("")
+	if len(m.rows) != 1 || m.rows[0] != "alpha" {
+		t.Fatalf("rows %v", m.rows)
+	}
+	if len(f.reads) == 0 || f.reads[len(f.reads)-1] != "sync --repo "+f.dir {
+		t.Fatalf("reads %q", f.reads)
+	}
+	f.syncErr = errors.New("agents folder refused")
+	m = f.model("")
+	if !m.alarm || m.status != "discovery sync failed: agents folder refused" {
+		t.Fatalf("status %q", m.status)
+	}
+	if len(m.rows) != 1 || m.rows[0] != "alpha" {
+		t.Fatalf("rows after a failed sync %v", m.rows)
 	}
 }

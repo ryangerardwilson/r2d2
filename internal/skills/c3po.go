@@ -29,6 +29,7 @@ type store struct {
 	get     func(c3poskills.Request) (c3poskills.Result, error)
 	list    func(c3poskills.Request) ([]string, error)
 	promote func(c3poskills.Request, io.Writer) (c3poskills.Result, error)
+	sync    func(c3poskills.Request) error
 }
 
 // c3poStore is the exported c3po skills functions.
@@ -40,6 +41,7 @@ func c3poStore() store {
 		get:     c3poskills.Get,
 		list:    c3poskills.List,
 		promote: c3poskills.Promote,
+		sync:    c3poskills.Sync,
 	}
 }
 
@@ -50,7 +52,7 @@ func (s store) privateNames() ([]string, error) {
 
 // stage puts a skill in a new directory under root, outside the checkout,
 // and returns the SKILL.md vim opens there. from is the skill directory to
-// copy, or empty for a new skill with an empty SKILL.md.
+// copy, or empty for a new skill whose SKILL.md starts with the frontmatter scaffold.
 func stage(root, name, from string) (string, error) {
 	draft, err := os.MkdirTemp(root, "r2d2-skill-")
 	if err != nil {
@@ -60,7 +62,7 @@ func stage(root, name, from string) (string, error) {
 	if from == "" {
 		err = os.Mkdir(dir, 0o755)
 		if err == nil {
-			err = os.WriteFile(filepath.Join(dir, "SKILL.md"), nil, 0o644)
+			err = os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(skillScaffold(name)), 0o644)
 		}
 	} else {
 		err = copyDir(from, dir)

@@ -118,7 +118,8 @@ func TestPushInstallsForEveryHost(t *testing.T) {
 		if !strings.Contains(m.status, name) {
 			t.Fatalf("status %q does not name %s", m.status, name)
 		}
-		if f.hosts.installed(name, "deploy/SKILL.md") != "\nUse it to deploy.\n" {
+		want := strings.Replace(skillScaffold("deploy"), "\ndescription:\n", "\ndescription: d\n", 1) + "\nUse it to deploy.\n"
+		if f.hosts.installed(name, "deploy/SKILL.md") != want {
 			t.Fatalf("%s did not install deploy", name)
 		}
 	}

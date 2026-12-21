@@ -93,11 +93,24 @@ func (m *model) open() {
 		if !m.alarm {
 			m.status = ""
 		}
+		m.syncDiscovery()
 		return
 	}
 	m.busy("syncing")
 	m.apply(m.repo.open(context.Background()))
 	m.status, m.alarm = "", false
+	m.syncDiscovery()
+}
+
+// syncDiscovery asks c3po to publish the stored skills into ~/.agents/skills.
+// A failure is shown. The list stays, because the stores are the source of truth.
+func (m *model) syncDiscovery() {
+	if m.store.sync == nil || m.repo == nil || m.broken != nil {
+		return
+	}
+	if err := m.store.sync(c3poskills.Request{Repo: m.repo.dir}); err != nil {
+		m.status, m.alarm = "discovery sync failed: "+err.Error(), true
+	}
 }
 
 // apply takes the clone's state and lists the skills.
@@ -130,6 +143,7 @@ func (m *model) reload(name string) {
 		}
 	}
 	m.cursor = m.clamp()
+	m.syncDiscovery()
 }
 
 func (m *model) handleKey(key string) bool {
@@ -337,8 +351,8 @@ func validName(name string) error {
 	return nil
 }
 
-// create opens an empty SKILL.md in a draft outside the checkout, and has
-// c3po save whatever vim saved unless the file was left empty.
+// create opens a frontmatter scaffold in a draft outside the checkout, and
+// has c3po save what vim saved unless the draft was left unchanged.
 func (m *model) create(name string) {
 	if err := m.checkName(name); err != nil {
 		m.status, m.alarm = err.Error(), true
@@ -358,9 +372,14 @@ func (m *model) create(name string) {
 	if err := m.openVim(vim, path); err != nil {
 		m.status, m.alarm = "vim: "+err.Error(), true
 	}
-	if body, err := os.ReadFile(path); err != nil || len(bytes.TrimSpace(body)) == 0 {
+	body, err := os.ReadFile(path)
+	if err != nil || string(body) == skillScaffold(name) || len(bytes.TrimSpace(body)) == 0 {
 		unstage(path)
 		m.status, m.alarm = name+" was empty; nothing added", false
+		return
+	}
+	if err := checkFrontmatter(body); err != nil {
+		m.status, m.alarm = err.Error()+"; draft kept at "+filepath.Dir(path), true
 		return
 	}
 	m.save(name, path, "Add "+name)
@@ -391,6 +410,10 @@ func (m *model) edit() {
 	if bytes.Equal(before, after) {
 		unstage(path)
 		m.status, m.alarm = "no change to "+name, false
+		return
+	}
+	if err := checkFrontmatter(after); err != nil {
+		m.status, m.alarm = err.Error()+"; draft kept at "+filepath.Dir(path), true
 		return
 	}
 	m.save(name, path, "Update "+name)

@@ -25,6 +25,7 @@ type fixture struct {
 	private  string     // the fake private store, one directory per skill
 	writes   []string   // the c3po writes the screen asked for
 	reads    []string   // the c3po lists and gets the screen asked for
+	syncErr  error      // returned by the stubbed discovery sync
 	gitCalls []string   // the git subcommands r2d2 itself ran
 	hosts    *fakeHosts // the hosts of the last model
 }
@@ -38,6 +39,7 @@ func newFixture(t *testing.T, skills ...string) *fixture {
 		t.Fatal(err)
 	}
 	t.Setenv("C3PO_ACTOR", "")
+	t.Setenv("HOME", root)
 	f.git(root, "init", "--quiet", "--bare", "--initial-branch=main", f.remote)
 	seed := filepath.Join(root, "seed")
 	f.git(root, "clone", "--quiet", f.remote, seed)
@@ -94,7 +96,22 @@ func (f *fixture) list(t tier, text string) *model {
 		tier:      t,
 		repo:      f.repo(),
 		lookVim:   func() (string, error) { return "vim", nil },
-		openVim:   func(_, path string) error { return appendText(path, text) },
+		openVim: func(_, path string) error {
+			if text == "" {
+				return nil
+			}
+			body, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			filled := strings.Replace(string(body), "\ndescription:\n", "\ndescription: d\n", 1)
+			if filled != string(body) {
+				if err := os.WriteFile(path, []byte(filled), 0o644); err != nil {
+					return err
+				}
+			}
+			return appendText(path, text)
+		},
 		busy:      func(string) {},
 		store:     f.store(),
 		stageRoot: f.stage,
@@ -278,7 +295,9 @@ func TestCreateCommitsAndPushes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(saved) != "\nUse it to deploy.\n" {
+	want := skillScaffold("deploy")
+	want = strings.Replace(want, "\ndescription:\n", "\ndescription: d\n", 1) + "\nUse it to deploy.\n"
+	if string(saved) != want {
 		t.Fatalf("SKILL.md = %q", saved)
 	}
 	if m.rows[m.clamp()] != "deploy" {
@@ -594,5 +613,22 @@ func TestHelpAndPipe(t *testing.T) {
 	}
 	if code := run([]string{"extra"}, &out, &errOut, false); code != 2 {
 		t.Fatalf("extra: %d", code)
+	}
+}
+
+func TestSaveWithoutFrontmatterIsRefused(t *testing.T) {
+	f := newFixture(t, "alpha")
+	m := f.model("")
+	m.openVim = func(_, path string) error {
+		return os.WriteFile(path, []byte("# Deploy\n"), 0o644)
+	}
+	press(m, "n")
+	typeKeys(m, "deploy")
+	press(m, "enter")
+	if !m.alarm || !strings.Contains(m.status, "YAML frontmatter") {
+		t.Fatalf("status %q", m.status)
+	}
+	if len(f.writes) != 0 || len(f.subjects()) != 1 {
+		t.Fatalf("saved without frontmatter: writes %v subjects %v", f.writes, f.subjects())
 	}
 }

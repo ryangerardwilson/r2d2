@@ -34,9 +34,9 @@ r2d2 skills edits the shared skills for Claude Code, Grok Build, and Codex in a 
 
 On a terminal, `r2d2 skills` SHALL list the skills by name. `j` and `k` SHALL move and SHALL wrap. `g` and `G` SHALL jump to the first and last skill. An empty list SHALL leave the cursor in place and SHALL say `no skills`. The screen SHALL NOT write shortcut text until `?`, and a second `?` SHALL hide it. `h` SHALL leave the screen. `q` SHALL quit r2d2. The screen SHALL paint only in black, white, and gray.
 
-`n` SHALL ask for a name. A name SHALL be lowercase letters, digits, and hyphens, SHALL NOT start or end with a hyphen, and SHALL be at most 64 characters. While that prompt is open, the screen SHALL show a steady block cursor in the cell immediately after the characters typed so far, and SHALL hide the cursor when the prompt closes. A bad name or a name that already exists SHALL be rejected with a message, SHALL NOT write a file, and SHALL leave the screen up. A good name SHALL write an empty `plugins/r2d2-skills/skills/<name>/SKILL.md` and SHALL open it in vim. When vim exits and the file is not empty, r2d2 SHALL commit `Add <name>` with the file exactly as vim left it. r2d2 SHALL NOT insert, require, or rewrite any header or frontmatter. When the file is empty, r2d2 SHALL remove the new directory and SHALL NOT commit.
+`n` SHALL ask for a name. A name SHALL be lowercase letters, digits, and hyphens, SHALL NOT start or end with a hyphen, and SHALL be at most 64 characters. While that prompt is open, the screen SHALL show a steady block cursor in the cell immediately after the characters typed so far, and SHALL hide the cursor when the prompt closes. A bad name or a name that already exists SHALL be rejected with a message, SHALL NOT write a file, and SHALL leave the screen up. A good name SHALL write a draft `SKILL.md` whose first lines are YAML frontmatter with `name` set to that skill name and an empty `description`, and SHALL open it in vim. When vim exits and the file is unchanged from that draft, r2d2 SHALL remove the draft and SHALL NOT commit. When vim exits and the file changed, r2d2 SHALL save it only when `SKILL.md` starts with YAML frontmatter whose `name` and `description` are non-empty. A file that fails that check SHALL NOT be saved, the draft SHALL stay, and the screen SHALL say why. A saved file SHALL be exactly the text vim left. r2d2 SHALL NOT rewrite a valid file.
 
-Enter and `l` SHALL open the selected `SKILL.md` in vim. When the file changed, r2d2 SHALL commit `Update <name>` with the file exactly as vim left it. When it did not change, r2d2 SHALL NOT commit.
+Enter and `l` SHALL open the selected `SKILL.md` in vim. When the file changed, r2d2 SHALL save it only when `SKILL.md` starts with YAML frontmatter whose `name` and `description` are non-empty, and the saved file SHALL be exactly the text vim left. A file that fails that check SHALL NOT be saved, the draft SHALL stay, and the screen SHALL say why. When it did not change, r2d2 SHALL NOT commit.
 
 `d` SHALL ask for a confirmation. `y` SHALL remove the skill directory and commit `Remove <name>`. Any other key SHALL cancel and leave the list as it was.
 
@@ -45,6 +45,8 @@ Enter and `l` SHALL open the selected `SKILL.md` in vim. When the file changed, 
 `rr` SHALL fetch and fast-forward `main` when the worktree is clean, HEAD is `main`, and there are no unpushed commits, and SHALL otherwise say why it did not. `r` followed by any other key SHALL cancel.
 
 A missing vim SHALL say `vim is not on PATH`, SHALL NOT write a file, and SHALL leave the screen up. Writes SHALL be off when HEAD is not `main`.
+
+The same frontmatter rule SHALL apply to a private add and a private update.
 
 #### Scenario: The name prompt uses a block cursor
 
@@ -107,6 +109,20 @@ A missing vim SHALL say `vim is not on PATH`, SHALL NOT write a file, and SHALL 
 - **WHEN** the screen opens
 - **THEN** the screen SHALL say `no skills`
 - **AND** `j` and `k` SHALL leave the cursor in place
+
+#### Scenario: A new skill opens with frontmatter
+
+- **WHEN** the operator presses `n`, types `deploy`, and presses Enter
+- **THEN** the draft vim opens SHALL start with YAML frontmatter
+- **AND** that frontmatter SHALL set `name` to `deploy`
+- **AND** `description` SHALL be empty
+
+#### Scenario: A save without frontmatter is refused
+
+- **WHEN** the operator saves a new or edited `SKILL.md` that has no YAML frontmatter, or whose `description` is empty
+- **THEN** the skill SHALL NOT be saved
+- **AND** the screen SHALL say why
+- **AND** the draft SHALL stay
 
 ### Requirement: The skills screen commits as the owner and pushes main only
 
@@ -180,4 +196,22 @@ The status SHALL say `pushed` only after all three hosts succeed, and SHALL then
 - **WHEN** a push succeeds
 - **THEN** the status SHALL name Codex and say `codex is not on PATH`
 - **AND** the status SHALL NOT say `pushed`
+
+### Requirement: Opening a skills list syncs the discovery copies
+
+When the operator opens the Public list or the Private list, r2d2 SHALL call the exported c3po skills sync with the skills checkout the screen already keeps. That sync SHALL publish each public and private skill into `~/.agents/skills` and SHALL remove a discovery copy whose skill is gone. r2d2 SHALL NOT write `~/.agents` itself, SHALL NOT run the `c3po` command, and SHALL NOT treat the discovery copy as the source of a later edit. A sync failure SHALL be shown on the screen, and the list SHALL still open from the store.
+
+#### Scenario: Opening the private list publishes the private skills
+
+- **GIVEN** the private store holds `root` and `~/.agents/skills/root` does not exist
+- **WHEN** the operator opens the Private list
+- **THEN** `~/.agents/skills/root/SKILL.md` SHALL match the stored skill
+- **AND** the list SHALL show `root`
+
+#### Scenario: A sync failure is shown and the list still opens
+
+- **GIVEN** c3po sync fails
+- **WHEN** the operator opens the Public list
+- **THEN** the screen SHALL show the failure
+- **AND** the list SHALL still show the public skills
 

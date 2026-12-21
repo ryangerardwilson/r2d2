@@ -43,7 +43,9 @@ dirty worktree, unpushed commits, or another branch is left as it is and
 the list says so. A directory that is not the skills repository is never
 deleted; the list shows an error and does not write.
 
-n asks for a name and opens a new SKILL.md in vim. A name is lowercase
+n asks for a name and opens a new SKILL.md in vim. The draft starts with
+YAML frontmatter: name is the skill name, and description is empty. A save
+without a non-empty name and description is refused. A name is lowercase
 letters, digits, and hyphens, and does not start or end with a hyphen.
 rn renames the selected skill. The field starts as the current name.
 enter and l open the selected SKILL.md in vim. d removes the selected skill
