@@ -1,6 +1,7 @@
 package docs
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/ryangerardwilson/r2d2/internal/quitcode"
 )
+
 
 const (
 	styleTitle  = "\x1b[1m"
@@ -60,26 +62,33 @@ type listed struct {
 // model is the docs listing. rows is the last listing of prefix and is
 // replaced whole.
 type model struct {
-	store   store
+	store   docStore
+	outbox  outbox
+	pending map[string]bool
 	prefix  string
 	rows    []entry
 	loading bool
 	failed  error
 	cursor  int
 	// focus is the name the cursor goes to when the next listing arrives.
-	focus  string
-	status string
-	alarm  bool
-	help   bool
-	armed  bool // d was pressed: d deletes, any other key names a directory
-	field  field
-	input  string
-	exit   int
-	width  int
-	height int
-	ready  bool // the bucket is known to exist
-	seq    int
-	lists  chan listed
+	focus      string
+	status     string
+	alarm      bool
+	help       bool
+	armed      bool // d was pressed: d deletes, any other key names a directory
+	field      field
+	input      string
+	exit       int
+	width      int
+	height     int
+	ready      bool // the bucket is known to exist
+	seq        int
+	lists      chan listed
+	syncs      chan syncResult
+	syncing    bool
+	syncManual bool
+	syncCancel context.CancelFunc
+	retryEvery time.Duration
 	// editor and workbook build the command that opens a document; run
 	// gives it the terminal and waits.
 	editor   func(path string) *exec.Cmd
@@ -90,13 +99,20 @@ type model struct {
 }
 
 func newModel() *model {
-	return &model{
-		lists:    make(chan listed, 4),
-		editor:   editorCommand,
-		workbook: workbookCommand,
-		run:      func(cmd *exec.Cmd) error { return cmd.Run() },
+	m := &model{
+		store:      store{},
+		outbox:     newOutbox(),
+		lists:      make(chan listed, 4),
+		syncs:      make(chan syncResult, 2),
+		retryEvery: retryEvery,
+		editor:     editorCommand,
+		workbook:   workbookCommand,
+		run:        func(cmd *exec.Cmd) error { return cmd.Run() },
 	}
+	m.refreshPending()
+	return m
 }
+
 
 type pressed struct {
 	key string
@@ -107,12 +123,23 @@ type pressed struct {
 // the listing. A key is read only after the previous one is handled, so the
 // editor's hand-off never races a read for the terminal.
 func (m *model) loop(term screen) error {
+	defer m.stopSync()
+	m.refreshPending()
 	m.paint = func() {
 		m.width, m.height = term.size()
 		term.paint(m.view())
 	}
 	m.paint()
 	m.reload()
+	if len(m.pending) > 0 {
+		m.startSync(false)
+	}
+	var tickC <-chan time.Time
+	if m.retryEvery > 0 {
+		ticker := time.NewTicker(m.retryEvery)
+		defer ticker.Stop()
+		tickC = ticker.C
+	}
 	keys := make(chan pressed, 1)
 	reading := false
 	for {
@@ -135,6 +162,12 @@ func (m *model) loop(term screen) error {
 			}
 		case l := <-m.lists:
 			m.listed(l)
+		case res := <-m.syncs:
+			m.synced(res)
+		case <-tickC:
+			if len(m.pending) > 0 && !m.syncing && m.field == fieldNone {
+				m.startSync(false)
+			}
 		}
 	}
 }
@@ -144,16 +177,16 @@ func (m *model) loop(term screen) error {
 func (m *model) reload() {
 	m.seq++
 	m.loading = true
-	seq, prefix, ready, lists := m.seq, m.prefix, m.ready, m.lists
+	seq, prefix, ready, lists, st := m.seq, m.prefix, m.ready, m.lists, m.store
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		defer cancel()
 		l := listed{seq: seq, prefix: prefix}
 		if !ready {
-			l.err = m.store.ensure(ctx)
+			l.err = st.ensure(ctx)
 		}
 		if l.err == nil {
-			l.rows, l.err = m.store.list(ctx, prefix)
+			l.rows, l.err = st.list(ctx, prefix)
 		}
 		lists <- l
 	}()
@@ -165,13 +198,15 @@ func (m *model) listed(l listed) {
 		return
 	}
 	m.loading = false
+	pendingRows := entries(m.pendingKeys(), m.prefix)
 	if l.err != nil {
-		m.rows, m.cursor, m.failed = nil, 0, l.err
+		m.rows, m.failed = pendingRows, l.err
+		m.cursor = m.clamp()
 		m.status, m.alarm = l.err.Error(), true
 		return
 	}
 	m.ready = true
-	m.rows, m.failed = l.rows, nil
+	m.rows, m.failed = mergeEntries(l.rows, pendingRows), nil
 	m.cursor = m.clamp()
 	if m.focus != "" {
 		for i, row := range m.rows {
@@ -183,12 +218,18 @@ func (m *model) listed(l listed) {
 	}
 }
 
-// settle waits for the listing in flight. Tests use it.
+// settle waits for any listing or sync in flight. Tests use it.
 func (m *model) settle() {
-	for m.loading {
-		m.listed(<-m.lists)
+	for m.loading || m.syncing {
+		select {
+		case l := <-m.lists:
+			m.listed(l)
+		case res := <-m.syncs:
+			m.synced(res)
+		}
 	}
 }
+
 
 func (m *model) handleKey(key string) bool {
 	if m.field != fieldNone {
@@ -252,18 +293,13 @@ func (m *model) handleKey(key string) bool {
 	case "a":
 		m.ask(fieldCreate, "")
 	case "r":
-		if row, ok := m.current(); ok {
-			m.ask(fieldRename, row.Name)
-		}
+		m.startRename()
 	case "m":
-		if row, ok := m.current(); ok {
-			if row.Dir {
-				m.say("m moves a document, not a directory", true)
-				break
-			}
-			m.ask(fieldMove, "")
-		}
+		m.startMove()
+	case "s":
+		m.startSync(true)
 	}
+
 	m.cursor = m.clamp()
 	return false
 }
@@ -289,6 +325,35 @@ func (m *model) ask(f field, value string) {
 	m.field, m.input = f, value
 	m.status, m.alarm = "", false
 }
+
+func (m *model) startRename() {
+	row, ok := m.current()
+	if !ok {
+		return
+	}
+	if m.hasPendingFor(row) {
+		m.say(pendingBlockMessage(join(m.prefix, row.Name)), true)
+		return
+	}
+	m.ask(fieldRename, row.Name)
+}
+
+func (m *model) startMove() {
+	row, ok := m.current()
+	if !ok {
+		return
+	}
+	if row.Dir {
+		m.say("m moves a document, not a directory", true)
+		return
+	}
+	if m.hasPendingFor(row) {
+		m.say(pendingBlockMessage(join(m.prefix, row.Name)), true)
+		return
+	}
+	m.ask(fieldMove, "")
+}
+
 
 func (m *model) fieldKey(key string) {
 	switch key {
@@ -332,11 +397,19 @@ func (m *model) submit(f field, value string) {
 		if !hasRow {
 			return
 		}
+		if m.hasPendingFor(row) {
+			m.say(pendingBlockMessage(join(m.prefix, row.Name)), true)
+			return
+		}
 		m.busy("renaming " + row.Name)
 		key, err = m.store.rename(ctx, m.prefix, row, value)
 		verb = "renamed to "
 	case fieldMove:
 		if !hasRow {
+			return
+		}
+		if m.hasPendingFor(row) {
+			m.say(pendingBlockMessage(join(m.prefix, row.Name)), true)
 			return
 		}
 		m.busy("moving " + row.Name)
@@ -361,7 +434,12 @@ func (m *model) remove() {
 	if !ok {
 		return
 	}
+	if m.hasPendingFor(row) {
+		m.say(pendingBlockMessage(join(m.prefix, row.Name)), true)
+		return
+	}
 	m.busy("deleting " + row.Name)
+
 	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 	defer cancel()
 	if err := m.store.remove(ctx, m.prefix, row); err != nil {
@@ -398,24 +476,30 @@ func (m *model) up() {
 	m.reload()
 }
 
-// open gets the document into a temp file, runs the editor or xl on it, and
-// puts the file back when it exits 0. The temp file is removed after.
+// open copies the document (from local unsaved edits if present, otherwise
+// from nebula) into a temp file, runs the editor or xl on it, and puts the
+// file back when it exits 0 with changes. On a failed put the edited copy is
+// persisted in the local outbox so edits are never lost.
 func (m *model) open(row entry) {
+	m.stopSync()
 	key := join(m.prefix, row.Name)
-	m.busy("getting " + key)
-	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
-	defer cancel()
 	dir, err := os.MkdirTemp("", "r2d2-docs-*")
 	if err != nil {
 		m.say(err.Error(), true)
 		return
 	}
-	defer os.RemoveAll(dir)
+	keepTemp := false
+	defer func() {
+		if !keepTemp {
+			_ = os.RemoveAll(dir)
+		}
+	}()
 	local := filepath.Join(dir, row.Name)
-	if err := m.store.get(ctx, key, local); err != nil {
-		m.say(fmt.Sprintf("could not get %s: %s", key, err), true)
+	hasPending, ok := m.prepareLocal(key, local)
+	if !ok {
 		return
 	}
+	before, beforeErr := os.ReadFile(local)
 	command := m.editor
 	if isWorkbook(row.Name) {
 		command = m.workbook
@@ -425,19 +509,61 @@ func (m *model) open(row entry) {
 		m.say(fmt.Sprintf("%s failed (%s); %s is unchanged", filepath.Base(cmd.Path), err, key), true)
 		return
 	}
+	after, afterErr := os.ReadFile(local)
+	if !hasPending && beforeErr == nil && afterErr == nil && bytes.Equal(before, after) {
+		m.say("no change to "+shown(key), false)
+		return
+	}
 	m.busy("saving " + key)
 	put, cancelPut := context.WithTimeout(context.Background(), opTimeout)
 	defer cancelPut()
 	if err := m.store.put(put, local, key); err != nil {
-		m.say(fmt.Sprintf("could not save %s: %s", key, err), true)
+		keepTemp = m.persistFailedSave(key, local, err)
 		return
+	}
+	if hasPending {
+		_ = m.outbox.remove(key)
+		m.refreshPending()
 	}
 	m.focus = row.Name
 	m.reload()
 	m.say("saved "+shown(key), false)
 }
 
+func (m *model) prepareLocal(key, local string) (hasPending bool, ok bool) {
+	if _, pending := m.outbox.path(key); pending {
+		if err := m.outbox.copyTo(key, local); err != nil {
+			m.say(fmt.Sprintf("could not read local unsaved %s: %s", key, err), true)
+			return true, false
+		}
+		return true, true
+	}
+	m.busy("getting " + key)
+	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
+	defer cancel()
+	if err := m.store.get(ctx, key, local); err != nil {
+		m.say(fmt.Sprintf("could not get %s: %s", key, err), true)
+		return false, false
+	}
+	return false, true
+}
+
+func (m *model) persistFailedSave(key, local string, putErr error) (keepTemp bool) {
+	if _, saveErr := m.outbox.save(key, local); saveErr != nil {
+		m.say(fmt.Sprintf("could not save %s (%s) or keep locally (%s); file left at %s", key, putErr, saveErr, local), true)
+		return true
+	}
+	m.refreshPending()
+	if isOffline(putErr) {
+		m.say(fmt.Sprintf("offline: %s kept locally; will sync when online (s to retry)", shown(key)), true)
+		return false
+	}
+	m.say(fmt.Sprintf("could not save %s (%s); kept locally (s to retry)", shown(key), putErr), true)
+	return false
+}
+
 func (m *model) current() (entry, bool) {
+
 	if len(m.rows) == 0 {
 		return entry{}, false
 	}
@@ -484,9 +610,16 @@ func (m *model) view() string {
 	}
 	var b strings.Builder
 	title := paintStyle(styleTitle, "docs") + "  " + paintStyle(styleMuted, shown(m.prefix))
+	if n := len(m.pending); n > 0 {
+		title += "  " + paintStyle(styleError, fmt.Sprintf("%d unsaved", n))
+	}
+	if m.syncing {
+		title += "  " + paintStyle(styleMuted, "syncing")
+	}
 	if m.loading {
 		title += "  " + paintStyle(styleMuted, "loading")
 	}
+
 	fmt.Fprintf(&b, "%s\n\n", title)
 	if len(m.rows) == 0 {
 		if m.failed == nil && !m.loading {
@@ -503,7 +636,11 @@ func (m *model) view() string {
 			if m.rows[i].Dir {
 				name += "/"
 			}
+			if m.hasPendingFor(m.rows[i]) {
+				name += "  [unsaved]"
+			}
 			b.WriteString(paintStyle(style, truncate(prefix+name, m.width)))
+
 			b.WriteByte('\n')
 		}
 	}
@@ -531,7 +668,9 @@ func helpView() string {
 		"dd     delete the document or an empty directory",
 		"r      rename",
 		"m      move the document into a directory",
+		"s      sync unsaved documents",
 		"?      shortcuts",
+
 		"q      quit",
 	}
 	return strings.Join(lines, "\n") + "\n"

@@ -18,7 +18,9 @@ func open(t *testing.T) *model {
 	t.Helper()
 	t.Setenv("S3_ROOT", t.TempDir())
 	t.Setenv("S3_SSH", "")
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	m := newModel()
+
 	m.editor = func(string) *exec.Cmd { t.Fatal("editor ran"); return nil }
 	m.workbook = func(string) *exec.Cmd { t.Fatal("xl ran"); return nil }
 	m.reload()
@@ -100,7 +102,9 @@ func TestOpenMakesTheBucket(t *testing.T) {
 
 func TestTheFrameIsPaintedBeforeTheListing(t *testing.T) {
 	t.Setenv("S3_ROOT", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	m := newModel()
+
 	m.reload()
 	if view := m.view(); !strings.Contains(view, "docs") || !strings.Contains(view, "loading") || strings.Contains(view, "no documents") {
 		t.Fatalf("first frame\n%s", view)

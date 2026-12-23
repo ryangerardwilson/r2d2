@@ -85,8 +85,59 @@ func parent(prefix string) string {
 	return ""
 }
 
+// docStore is the remote document store used by the docs screen.
+type docStore interface {
+	ensure(ctx context.Context) error
+	list(ctx context.Context, prefix string) ([]entry, error)
+	create(ctx context.Context, prefix, name string) (string, error)
+	mkdir(ctx context.Context, prefix, name string) (string, error)
+	remove(ctx context.Context, prefix string, row entry) error
+	rename(ctx context.Context, prefix string, row entry, name string) (string, error)
+	move(ctx context.Context, prefix string, row entry, dest string) (string, error)
+	get(ctx context.Context, key, local string) error
+	put(ctx context.Context, local, key string) error
+}
+
+// isOffline reports an error caused by losing connectivity to the remote store.
+func isOffline(err error) bool {
+	return s3.Unreachable(err) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// mergeEntries combines two directory listings without duplicates, sorting
+// directories first and then documents by name.
+func mergeEntries(a, b []entry) []entry {
+	if len(b) == 0 {
+		return a
+	}
+	if len(a) == 0 {
+		return b
+	}
+	seen := make(map[entry]bool, len(a)+len(b))
+	out := make([]entry, 0, len(a)+len(b))
+	for _, row := range a {
+		if !seen[row] {
+			seen[row] = true
+			out = append(out, row)
+		}
+	}
+	for _, row := range b {
+		if !seen[row] {
+			seen[row] = true
+			out = append(out, row)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Dir != out[j].Dir {
+			return out[i].Dir
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
+}
+
 // store is the docs bucket in nebula s3, called in process.
 type store struct{}
+
 
 // ensure makes the bucket when it is missing.
 func (store) ensure(ctx context.Context) error {

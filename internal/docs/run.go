@@ -41,14 +41,18 @@ kept by a .dir marker that is never listed.
   dd           delete the document, or an empty directory
   r            rename the document or the directory
   m            move the document into a directory; empty is the root
+  s            sync unsaved local edits to nebula
   ?            show or hide the shortcuts
   q            quit r2d2
 
-Opening a document gets it into a temp file under the system temp dir.
+Opening a document copies it into a temp file under the system temp dir.
 A .md opens in $VISUAL, then $EDITOR, then vim; a .xlsx opens in r2d2 xl.
-When it exits 0 the file is put back to the same key; otherwise the
-document is unchanged. The temp file is removed after.
+When it exits 0 with changes, the file is put back to the same key. If
+saving fails (for example when offline), the edited copy is kept under
+~/.local/share/r2d2/docs/pending (or $XDG_DATA_HOME) and retried when
+online, on open, or with s. A non-zero exit leaves the document unchanged.
 `
+
 
 // Run serves r2d2 docs. args are the arguments after the screen name.
 func Run(args []string, stdout, stderr io.Writer) int {

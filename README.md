@@ -6,7 +6,8 @@ On a terminal, `r2d2` with no arguments opens that menu. `j` and `k` move, Enter
 
 `r2d2 web` is the admin panel for [ryangerardwilson.com](https://ryangerardwilson.com). The other screens run in this process. There is no `c3po tui` command. A session restores with `r2d2 <screen> --resume <id>`.
 
-`r2d2 docs` is the navigator for Ryan's documents, in the shape of `r2d2 o`. The tree is the nebula s3 bucket `docs`, not the disk: each object is a document, a `.md` or a `.xlsx` file, and a directory is the next segment of a key. Nothing is kept under `~/Documents`, and nebula's backup of that store is the backup. `a` creates a document, `d` a directory, `dd` deletes, `r` renames, and `m` moves a document into a directory. `l` opens a `.md` in `$VISUAL`, `$EDITOR`, or vim and a `.xlsx` in `r2d2 xl` on a temp copy, and puts it back when the editor exits 0.
+`r2d2 docs` is the navigator for Ryan's documents, in the shape of `r2d2 o`. The tree is the nebula s3 bucket `docs`, not the disk: each object is a document, a `.md` or a `.xlsx` file, and a directory is the next segment of a key. Nothing is kept under `~/Documents`, and nebula's backup of that store is the backup. `a` creates a document, `d` a directory, `dd` deletes, `r` renames, `m` moves a document into a directory, and `s` syncs unsaved local edits to nebula. `l` opens a `.md` in `$VISUAL`, `$EDITOR`, or vim and a `.xlsx` in `r2d2 xl` on a temp copy, and puts changed bytes back when the editor exits 0; if saving fails (such as offline), the edited file is kept under `~/.local/share/r2d2/docs/pending` (or `$XDG_DATA_HOME`), opened from there until synced, and retried automatically on open, periodically while open, or with `s`.
+
 
 `r2d2 books` is the navigator for Ryan's books. The tree is the nebula s3 bucket `books`. A book is a `.pdf`. `l` opens a book in zathura from a temp copy.
 
